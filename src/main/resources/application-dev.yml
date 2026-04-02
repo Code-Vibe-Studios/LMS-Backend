@@ -1,0 +1,12 @@
+spring:
+  jpa:
+    show-sql: false
+  datasource:
+    hikari:
+      maximum-pool-size: 10
+
+logging:
+  level:
+    com.example.lms: INFO
+    org.springframework.security: INFO
+
