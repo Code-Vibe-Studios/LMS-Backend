@@ -63,7 +63,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, exception.getMessage(), Map.of());
     }
 
-    @ExceptionHandler({UnauthorizedAccessException.class, AccessDeniedException.class})
+    @ExceptionHandler({UnauthorizedAccessException.class, ForbiddenOperationException.class, AccessDeniedException.class})
     public ResponseEntity<ApiErrorResponse> handleUnauthorizedAccess(RuntimeException exception) {
         String message = exception instanceof AccessDeniedException ? "Access denied" : exception.getMessage();
         return build(HttpStatus.FORBIDDEN, message, Map.of());

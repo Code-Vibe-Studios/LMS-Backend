@@ -2,6 +2,7 @@ package com.example.lms.user.repository;
 
 import com.example.lms.common.enums.RoleType;
 import com.example.lms.user.entity.User;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -29,4 +30,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @EntityGraph(attributePaths = "institute")
     List<User> findAllByInstitute_IdAndRoleOrderByCreatedAtDesc(Long instituteId, RoleType role);
+
+    @EntityGraph(attributePaths = "institute")
+    List<User> findAllByIdIn(Collection<Long> ids);
 }

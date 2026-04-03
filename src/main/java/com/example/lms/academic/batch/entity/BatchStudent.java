@@ -8,6 +8,7 @@ import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -20,9 +21,16 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "batch_students", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_batch_student", columnNames = {"batch_id", "student_id"})
-})
+@Table(
+        name = "batch_students",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_batch_student", columnNames = {"batch_id", "student_id"})
+        },
+        indexes = {
+                @Index(name = "idx_batch_students_batch_id", columnList = "batch_id"),
+                @Index(name = "idx_batch_students_student_id", columnList = "student_id")
+        }
+)
 public class BatchStudent extends BaseEntity {
 
     @Id
