@@ -13,6 +13,7 @@ import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -29,7 +30,13 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name = "batches")
+@Table(
+        name = "batches",
+        indexes = {
+                @Index(name = "idx_batches_institute_id", columnList = "institute_id"),
+                @Index(name = "idx_batches_course_id", columnList = "course_id")
+        }
+)
 public class Batch extends BaseEntity {
 
     @Id
