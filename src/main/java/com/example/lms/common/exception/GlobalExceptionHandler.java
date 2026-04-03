@@ -1,6 +1,7 @@
 package com.example.lms.common.exception;
 
 import com.example.lms.common.response.ApiErrorResponse;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -8,6 +9,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.validation.FieldError;
@@ -31,8 +33,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleConstraintViolationException(ConstraintViolationException exception) {
         Map<String, String> errors = new LinkedHashMap<>();
-        exception.getConstraintViolations().forEach(violation ->
-                errors.put(violation.getPropertyPath().toString(), violation.getMessage()));
+        for (ConstraintViolation<?> violation : exception.getConstraintViolations()) {
+            String property = violation.getPropertyPath().toString();
+            int lastDotIndex = property.lastIndexOf('.');
+            String key = lastDotIndex >= 0 ? property.substring(lastDotIndex + 1) : property;
+            errors.put(key, violation.getMessage());
+        }
         return build(HttpStatus.BAD_REQUEST, "Validation failed", errors);
     }
 
@@ -57,9 +63,20 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, exception.getMessage(), Map.of());
     }
 
-    @ExceptionHandler({BadRequestException.class, BusinessException.class, IllegalStateException.class})
-    public ResponseEntity<ApiErrorResponse> handleBusinessFailure(RuntimeException exception) {
+    @ExceptionHandler({UnauthorizedAccessException.class, AccessDeniedException.class})
+    public ResponseEntity<ApiErrorResponse> handleUnauthorizedAccess(RuntimeException exception) {
+        String message = exception instanceof AccessDeniedException ? "Access denied" : exception.getMessage();
+        return build(HttpStatus.FORBIDDEN, message, Map.of());
+    }
+
+    @ExceptionHandler({ValidationException.class, BadRequestException.class})
+    public ResponseEntity<ApiErrorResponse> handleValidationFailure(RuntimeException exception) {
         return build(HttpStatus.BAD_REQUEST, exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler({BusinessRuleException.class, BusinessException.class, IllegalStateException.class})
+    public ResponseEntity<ApiErrorResponse> handleBusinessFailure(RuntimeException exception) {
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), Map.of());
     }
 
     @ExceptionHandler(BadCredentialsException.class)
@@ -86,4 +103,3 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(status).body(ApiErrorResponse.of(message, errors));
     }
 }
-

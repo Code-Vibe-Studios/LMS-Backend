@@ -1,15 +1,20 @@
 package com.example.lms.user.service;
 
+import com.example.lms.common.enums.RoleType;
 import com.example.lms.common.exception.ConflictException;
 import com.example.lms.common.exception.ResourceNotFoundException;
 import com.example.lms.institute.entity.Institute;
 import com.example.lms.institute.service.InstituteService;
 import com.example.lms.user.dto.CreateInstituteAdminRequest;
+import com.example.lms.user.dto.CreateStudentRequest;
+import com.example.lms.user.dto.CreateTeacherRequest;
 import com.example.lms.user.dto.UpdateProfileRequest;
+import com.example.lms.user.dto.UpdateUserStatusRequest;
 import com.example.lms.user.dto.UserResponse;
 import com.example.lms.user.entity.User;
 import com.example.lms.user.mapper.UserMapper;
 import com.example.lms.user.repository.UserRepository;
+import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -27,14 +32,62 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
 
     public UserResponse createInstituteAdmin(CreateInstituteAdminRequest request) {
-        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
-        if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new ConflictException("User email already exists");
-        }
+        String normalizedEmail = normalizeEmail(request.email());
+        ensureEmailAvailable(normalizedEmail);
 
         Institute institute = instituteService.getInstituteEntity(request.instituteId());
         User user = userMapper.toInstituteAdmin(request, institute, passwordEncoder.encode(request.password()));
         return userMapper.toResponse(userRepository.save(user));
+    }
+
+    public UserResponse createTeacher(Long instituteId, CreateTeacherRequest request) {
+        String normalizedEmail = normalizeEmail(request.email());
+        ensureEmailAvailable(normalizedEmail);
+
+        Institute institute = instituteService.getInstituteEntity(instituteId);
+        User user = userMapper.toTeacher(request, institute, passwordEncoder.encode(request.password()));
+        return userMapper.toResponse(userRepository.save(user));
+    }
+
+    public UserResponse createStudent(Long instituteId, CreateStudentRequest request) {
+        String normalizedEmail = normalizeEmail(request.email());
+        ensureEmailAvailable(normalizedEmail);
+
+        Institute institute = instituteService.getInstituteEntity(instituteId);
+        User user = userMapper.toStudent(request, institute, passwordEncoder.encode(request.password()));
+        return userMapper.toResponse(userRepository.save(user));
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserResponse> getTeachers(Long instituteId) {
+        return userRepository.findAllByInstitute_IdAndRoleOrderByCreatedAtDesc(instituteId, RoleType.TEACHER)
+                .stream()
+                .map(userMapper::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserResponse> getStudents(Long instituteId) {
+        return userRepository.findAllByInstitute_IdAndRoleOrderByCreatedAtDesc(instituteId, RoleType.STUDENT)
+                .stream()
+                .map(userMapper::toResponse)
+                .toList();
+    }
+
+    public UserResponse updateTeacherStatus(Long instituteId, Long teacherId, UpdateUserStatusRequest request) {
+        User teacher = getInstituteUserByRole(instituteId, teacherId, RoleType.TEACHER);
+        teacher.setStatus(request.status());
+        return userMapper.toResponse(userRepository.save(teacher));
+    }
+
+    @Transactional(readOnly = true)
+    public User getInstituteTeacherEntity(Long instituteId, Long teacherId) {
+        return getInstituteUserByRole(instituteId, teacherId, RoleType.TEACHER);
+    }
+
+    @Transactional(readOnly = true)
+    public User getInstituteStudentEntity(Long instituteId, Long studentId) {
+        return getInstituteUserByRole(instituteId, studentId, RoleType.STUDENT);
     }
 
     @Transactional(readOnly = true)
@@ -45,7 +98,7 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public User getByEmail(String email) {
-        return userRepository.findByEmail(email.trim().toLowerCase(Locale.ROOT))
+        return userRepository.findByEmail(normalizeEmail(email))
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
@@ -60,5 +113,30 @@ public class UserService {
         user.setLastName(request.lastName().trim());
         user.setPhone(request.phone().trim());
         return userMapper.toResponse(userRepository.save(user));
+    }
+
+    @Transactional(readOnly = true)
+    public long countByRole(RoleType role) {
+        return userRepository.countByRole(role);
+    }
+
+    @Transactional(readOnly = true)
+    public long countByInstituteAndRole(Long instituteId, RoleType role) {
+        return userRepository.countByInstitute_IdAndRole(instituteId, role);
+    }
+
+    private void ensureEmailAvailable(String normalizedEmail) {
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new ConflictException("User email already exists");
+        }
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private User getInstituteUserByRole(Long instituteId, Long userId, RoleType role) {
+        return userRepository.findByIdAndInstitute_IdAndRole(userId, instituteId, role)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 }

@@ -1,0 +1,964 @@
+openapi: 3.1.0
+info:
+  title: LMS Platform Backend API
+  version: 1.0.0-phase-2
+  description: |
+    API contract for everything currently implemented in Phase 2 of the LMS backend.
+
+    This contract builds on the authentication and Phase 1 administrative flows documented in `docs/phase-1-api-contract.yaml`.
+
+    Implemented capability areas:
+    - Institute Admin teacher management
+    - Institute Admin student management
+    - Institute Admin course management
+    - Institute Admin batch management
+    - Teacher batch view
+    - Student batch view
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: Institute Admin Teachers
+  - name: Institute Admin Students
+  - name: Institute Admin Courses
+  - name: Institute Admin Batches
+  - name: Teacher Batches
+  - name: Student Batches
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/institute-admin/teachers:
+    post:
+      tags:
+        - Institute Admin Teachers
+      summary: Create teacher
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTeacherRequest'
+            examples:
+              createTeacher:
+                value:
+                  firstName: Asha
+                  lastName: Sharma
+                  email: asha@abc.com
+                  phone: "9876543210"
+                  password: Teacher@123
+                  status: ACTIVE
+      responses:
+        '201':
+          description: Teacher created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+    get:
+      tags:
+        - Institute Admin Teachers
+      summary: List teachers
+      responses:
+        '200':
+          description: Teachers fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+
+  /api/v1/institute-admin/teachers/{id}/status:
+    patch:
+      tags:
+        - Institute Admin Teachers
+      summary: Update teacher status
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserStatusRequest'
+            examples:
+              deactivateTeacher:
+                value:
+                  status: INACTIVE
+      responses:
+        '200':
+          description: Teacher status updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/institute-admin/students:
+    post:
+      tags:
+        - Institute Admin Students
+      summary: Create student
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStudentRequest'
+            examples:
+              createStudent:
+                value:
+                  firstName: Rahul
+                  lastName: Kumar
+                  email: rahul@abc.com
+                  phone: "9999999999"
+                  password: Student@123
+                  status: ACTIVE
+      responses:
+        '201':
+          description: Student created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+    get:
+      tags:
+        - Institute Admin Students
+      summary: List students
+      responses:
+        '200':
+          description: Students fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+
+  /api/v1/institute-admin/courses:
+    post:
+      tags:
+        - Institute Admin Courses
+      summary: Create course
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCourseRequest'
+            examples:
+              createCourse:
+                value:
+                  title: Spring Boot Masterclass
+                  description: Complete backend development program
+                  category: Programming
+                  thumbnailUrl: https://cdn.example.com/course/spring-boot.png
+                  status: PUBLISHED
+      responses:
+        '201':
+          description: Course created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+    get:
+      tags:
+        - Institute Admin Courses
+      summary: List courses
+      responses:
+        '200':
+          description: Courses fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseListApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+
+  /api/v1/institute-admin/courses/{id}:
+    patch:
+      tags:
+        - Institute Admin Courses
+      summary: Update course
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCourseRequest'
+            examples:
+              updateCourse:
+                value:
+                  title: Spring Boot Advanced
+                  status: DRAFT
+      responses:
+        '200':
+          description: Course updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/institute-admin/batches:
+    post:
+      tags:
+        - Institute Admin Batches
+      summary: Create batch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBatchRequest'
+            examples:
+              createBatch:
+                value:
+                  courseId: 10
+                  name: Spring Boot April 2026
+                  startDate: '2026-04-10'
+                  endDate: '2026-06-10'
+                  status: ACTIVE
+      responses:
+        '201':
+          description: Batch created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+    get:
+      tags:
+        - Institute Admin Batches
+      summary: List batches
+      responses:
+        '200':
+          description: Batches fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchListApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+
+  /api/v1/institute-admin/batches/{id}/assign-teachers:
+    post:
+      tags:
+        - Institute Admin Batches
+      summary: Assign teachers to batch
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignTeachersRequest'
+            examples:
+              assignTeachers:
+                value:
+                  teacherIds:
+                    - 20
+                    - 21
+      responses:
+        '200':
+          description: Teachers assigned successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/institute-admin/batches/{id}/assign-students:
+    post:
+      tags:
+        - Institute Admin Batches
+      summary: Assign students to batch
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignStudentsRequest'
+            examples:
+              assignStudents:
+                value:
+                  studentIds:
+                    - 100
+                    - 101
+                    - 102
+      responses:
+        '200':
+          description: Students assigned successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/teacher/batches:
+    get:
+      tags:
+        - Teacher Batches
+      summary: List assigned batches for teacher
+      responses:
+        '200':
+          description: Assigned batches fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchListApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+
+  /api/v1/student/batches:
+    get:
+      tags:
+        - Student Batches
+      summary: List assigned batches for student
+      responses:
+        '200':
+          description: Assigned batches fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchListApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    CourseId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    BatchId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+
+  responses:
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Validation failed
+            errors:
+              title: Title is required
+            timestamp: '2026-04-03T12:00:00Z'
+    AuthenticationRequiredError:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Authentication required
+            timestamp: '2026-04-03T12:00:00Z'
+    AccessDeniedError:
+      description: Access denied
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Access denied
+            timestamp: '2026-04-03T12:00:00Z'
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Course not found
+            timestamp: '2026-04-03T12:00:00Z'
+    ConflictError:
+      description: Duplicate or conflicting resource
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: User email already exists
+            timestamp: '2026-04-03T12:00:00Z'
+    BusinessRuleError:
+      description: Business rule violation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: End date cannot be before start date
+            timestamp: '2026-04-03T12:00:00Z'
+
+  schemas:
+    RoleType:
+      type: string
+      enum:
+        - SUPER_ADMIN
+        - INSTITUTE_ADMIN
+        - TEACHER
+        - STUDENT
+
+    Status:
+      type: string
+      enum:
+        - ACTIVE
+        - INACTIVE
+
+    CourseStatus:
+      type: string
+      enum:
+        - DRAFT
+        - PUBLISHED
+
+    ApiErrorResponse:
+      type: object
+      required:
+        - success
+        - message
+        - timestamp
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Validation failed
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            field: error message
+        timestamp:
+          type: string
+          format: date-time
+
+    InstituteSummaryResponse:
+      type: object
+      nullable: true
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        code:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        address:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+
+    UserResponse:
+      type: object
+      required:
+        - id
+        - firstName
+        - lastName
+        - email
+        - phone
+        - role
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        role:
+          $ref: '#/components/schemas/RoleType'
+        status:
+          $ref: '#/components/schemas/Status'
+        institute:
+          $ref: '#/components/schemas/InstituteSummaryResponse'
+
+    CreateTeacherRequest:
+      type: object
+      required:
+        - firstName
+        - lastName
+        - email
+        - phone
+        - password
+        - status
+      properties:
+        firstName:
+          type: string
+          maxLength: 100
+          example: Asha
+        lastName:
+          type: string
+          maxLength: 100
+          example: Sharma
+        email:
+          type: string
+          format: email
+          maxLength: 150
+          example: asha@abc.com
+        phone:
+          type: string
+          pattern: ^[+]?[0-9\-\s]{7,20}$
+          example: "9876543210"
+        password:
+          type: string
+          format: password
+          pattern: ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,64}$
+          example: Teacher@123
+        status:
+          $ref: '#/components/schemas/Status'
+
+    CreateStudentRequest:
+      type: object
+      required:
+        - firstName
+        - lastName
+        - email
+        - phone
+        - password
+        - status
+      properties:
+        firstName:
+          type: string
+          maxLength: 100
+          example: Rahul
+        lastName:
+          type: string
+          maxLength: 100
+          example: Kumar
+        email:
+          type: string
+          format: email
+          maxLength: 150
+          example: rahul@abc.com
+        phone:
+          type: string
+          pattern: ^[+]?[0-9\-\s]{7,20}$
+          example: "9999999999"
+        password:
+          type: string
+          format: password
+          pattern: ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,64}$
+          example: Student@123
+        status:
+          $ref: '#/components/schemas/Status'
+
+    UpdateUserStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/Status'
+
+    CourseSummaryResponse:
+      type: object
+      required:
+        - id
+        - title
+        - category
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        category:
+          type: string
+        status:
+          $ref: '#/components/schemas/CourseStatus'
+
+    CourseResponse:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - category
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        thumbnailUrl:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/CourseStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateCourseRequest:
+      type: object
+      required:
+        - title
+        - description
+        - category
+        - status
+      properties:
+        title:
+          type: string
+          maxLength: 150
+          example: Spring Boot Masterclass
+        description:
+          type: string
+          example: Complete backend development program
+        category:
+          type: string
+          maxLength: 100
+          example: Programming
+        thumbnailUrl:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: https://cdn.example.com/course/spring-boot.png
+        status:
+          $ref: '#/components/schemas/CourseStatus'
+
+    UpdateCourseRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 150
+        description:
+          type: string
+        category:
+          type: string
+          maxLength: 100
+        thumbnailUrl:
+          type: string
+          maxLength: 500
+          nullable: true
+        status:
+          $ref: '#/components/schemas/CourseStatus'
+
+    BatchResponse:
+      type: object
+      required:
+        - id
+        - name
+        - startDate
+        - endDate
+        - status
+        - course
+        - assignedTeachersCount
+        - assignedStudentsCount
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/Status'
+        course:
+          $ref: '#/components/schemas/CourseSummaryResponse'
+        assignedTeachersCount:
+          type: integer
+          format: int64
+        assignedStudentsCount:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateBatchRequest:
+      type: object
+      required:
+        - courseId
+        - name
+        - startDate
+        - endDate
+        - status
+      properties:
+        courseId:
+          type: integer
+          format: int64
+          example: 10
+        name:
+          type: string
+          maxLength: 150
+          example: Spring Boot April 2026
+        startDate:
+          type: string
+          format: date
+          example: '2026-04-10'
+        endDate:
+          type: string
+          format: date
+          example: '2026-06-10'
+        status:
+          $ref: '#/components/schemas/Status'
+
+    AssignTeachersRequest:
+      type: object
+      required:
+        - teacherIds
+      properties:
+        teacherIds:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+            format: int64
+
+    AssignStudentsRequest:
+      type: object
+      required:
+        - studentIds
+      properties:
+        studentIds:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+            format: int64
+
+    UserApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Teacher created successfully
+        data:
+          $ref: '#/components/schemas/UserResponse'
+
+    UserListApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Teachers fetched successfully
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponse'
+
+    CourseApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Course created successfully
+        data:
+          $ref: '#/components/schemas/CourseResponse'
+
+    CourseListApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Courses fetched successfully
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseResponse'
+
+    BatchApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Batch created successfully
+        data:
+          $ref: '#/components/schemas/BatchResponse'
+
+    BatchListApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Batches fetched successfully
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchResponse'
