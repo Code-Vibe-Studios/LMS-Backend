@@ -16,6 +16,8 @@ public interface BatchTeacherRepository extends JpaRepository<BatchTeacher, Long
 
     boolean existsByBatch_IdAndTeacher_Id(Long batchId, Long teacherId);
 
+    boolean existsByBatch_IdAndBatch_Institute_IdAndTeacher_Id(Long batchId, Long instituteId, Long teacherId);
+
     Optional<BatchTeacher> findByBatch_IdAndTeacher_Id(Long batchId, Long teacherId);
 
     @Query("""

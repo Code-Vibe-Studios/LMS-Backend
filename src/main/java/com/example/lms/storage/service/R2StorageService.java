@@ -1,0 +1,176 @@
+package com.example.lms.storage.service;
+
+import com.example.lms.common.exception.ResourceNotFoundException;
+import com.example.lms.common.exception.StorageOperationException;
+import com.example.lms.storage.config.StorageProperties;
+import com.example.lms.storage.dto.PresignedDownloadUrlResponse;
+import com.example.lms.storage.dto.PresignedUploadUrlResponse;
+import com.example.lms.storage.dto.StorageObjectMetadata;
+import java.text.Normalizer;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
+
+@Service
+@RequiredArgsConstructor
+public class R2StorageService implements StorageService {
+
+    private final S3Client s3Client;
+    private final S3Presigner s3Presigner;
+    private final StorageProperties storageProperties;
+
+    @Override
+    public PresignedUploadUrlResponse generatePresignedUploadUrl(String objectKey, String mimeType) {
+        try {
+            long expirySeconds = storageProperties.getR2().getPresignedUploadExpirySeconds();
+            PutObjectRequest putObjectRequest = PutObjectRequest.builder()
+                    .bucket(getBucketName())
+                    .key(objectKey)
+                    .contentType(mimeType)
+                    .build();
+
+            PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
+                    .signatureDuration(Duration.ofSeconds(expirySeconds))
+                    .putObjectRequest(putObjectRequest)
+                    .build();
+
+            var presignedRequest = s3Presigner.presignPutObject(presignRequest);
+            Map<String, String> requiredHeaders = new LinkedHashMap<>();
+            requiredHeaders.put("Content-Type", mimeType);
+
+            return new PresignedUploadUrlResponse(
+                    presignedRequest.url().toString(),
+                    requiredHeaders,
+                    expirySeconds,
+                    Instant.now().plusSeconds(expirySeconds)
+            );
+        } catch (RuntimeException exception) {
+            throw new StorageOperationException("Failed to generate upload URL", exception);
+        }
+    }
+
+    @Override
+    public PresignedDownloadUrlResponse generatePresignedDownloadUrl(String objectKey, String responseFileName) {
+        try {
+            long expirySeconds = storageProperties.getR2().getPresignedDownloadExpirySeconds();
+            GetObjectRequest.Builder requestBuilder = GetObjectRequest.builder()
+                    .bucket(getBucketName())
+                    .key(objectKey);
+
+            if (StringUtils.hasText(responseFileName)) {
+                requestBuilder.responseContentDisposition("inline; filename=\"" + sanitizeFileName(responseFileName) + "\"");
+            }
+
+            GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                    .signatureDuration(Duration.ofSeconds(expirySeconds))
+                    .getObjectRequest(requestBuilder.build())
+                    .build();
+
+            var presignedRequest = s3Presigner.presignGetObject(presignRequest);
+            return new PresignedDownloadUrlResponse(
+                    presignedRequest.url().toString(),
+                    expirySeconds,
+                    Instant.now().plusSeconds(expirySeconds)
+            );
+        } catch (RuntimeException exception) {
+            throw new StorageOperationException("Failed to generate download URL", exception);
+        }
+    }
+
+    @Override
+    public StorageObjectMetadata headObject(String objectKey) {
+        try {
+            HeadObjectResponse response = s3Client.headObject(HeadObjectRequest.builder()
+                    .bucket(getBucketName())
+                    .key(objectKey)
+                    .build());
+            return new StorageObjectMetadata(
+                    response.eTag(),
+                    response.contentLength(),
+                    response.contentType(),
+                    response.lastModified()
+            );
+        } catch (S3Exception exception) {
+            if (exception.statusCode() == 404) {
+                throw new ResourceNotFoundException("Uploaded object was not found in storage");
+            }
+            throw new StorageOperationException("Failed to inspect object in storage", exception);
+        } catch (RuntimeException exception) {
+            throw new StorageOperationException("Failed to inspect object in storage", exception);
+        }
+    }
+
+    @Override
+    public void deleteObject(String objectKey) {
+        try {
+            s3Client.deleteObject(DeleteObjectRequest.builder()
+                    .bucket(getBucketName())
+                    .key(objectKey)
+                    .build());
+        } catch (RuntimeException exception) {
+            throw new StorageOperationException("Failed to delete object from storage", exception);
+        }
+    }
+
+    @Override
+    public String buildObjectKey(Long instituteId, Long courseId, Long batchId, Long contentId, String originalFileName) {
+        String sanitizedFileName = sanitizeFileName(originalFileName);
+        return "institutes/%d/courses/%d/batches/%d/content/%d/%s-%s".formatted(
+                instituteId,
+                courseId,
+                batchId,
+                contentId,
+                UUID.randomUUID(),
+                sanitizedFileName
+        );
+    }
+
+    @Override
+    public String getBucketName() {
+        return storageProperties.getR2().getBucket();
+    }
+
+    @Override
+    public String buildPublicUrl(String objectKey) {
+        String publicDevUrl = storageProperties.getR2().getPublicDevUrl();
+        if (!StringUtils.hasText(publicDevUrl)) {
+            return null;
+        }
+
+        String normalizedBaseUrl = publicDevUrl.endsWith("/") ? publicDevUrl.substring(0, publicDevUrl.length() - 1) : publicDevUrl;
+        return normalizedBaseUrl + "/" + objectKey;
+    }
+
+    private String sanitizeFileName(String originalFileName) {
+        String rawFileName = originalFileName;
+        int separatorIndex = Math.max(rawFileName.lastIndexOf('/'), rawFileName.lastIndexOf('\\'));
+        if (separatorIndex >= 0) {
+            rawFileName = rawFileName.substring(separatorIndex + 1);
+        }
+
+        String normalized = Normalizer.normalize(rawFileName, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        String sanitized = normalized
+                .replaceAll("[^A-Za-z0-9._-]", "-")
+                .replaceAll("-{2,}", "-")
+                .replaceAll("^[.-]+", "")
+                .replaceAll("[.-]+$", "");
+
+        return StringUtils.hasText(sanitized) ? sanitized : "file";
+    }
+}

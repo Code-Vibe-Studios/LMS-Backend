@@ -1,0 +1,1215 @@
+openapi: 3.1.0
+info:
+  title: LMS Platform Backend API
+  version: 1.0.2-phase-3
+  description: |
+    API contract for everything currently implemented in Phase 3 of the LMS backend.
+
+    This contract builds on the authentication and administrative flows documented in `docs/phase-1-api-contract.yaml`
+    and `docs/phase-2-api-contract.yaml`.
+
+    Implemented capability areas:
+    - Teacher course content upload initialization
+    - Teacher upload completion and content lifecycle management
+    - Teacher content listing, detail, metadata update, soft delete, and reorder
+    - Student published content discovery
+    - Student private access URL generation
+    - Student progress tracking
+
+    Visibility and lifecycle rules:
+    - `upload-init` creates a placeholder `course_contents` row and returns a presigned R2 upload URL.
+    - Direct-upload content becomes visible to teachers only after `complete-upload` succeeds.
+    - Students can see content only when it belongs to their assigned batch, is in the same institute, is `PUBLISHED`, and the upload has been finalized.
+    - `DRAFT` and incomplete uploads are hidden from students.
+    - Cross-institute access is never allowed.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: Teacher Course Content
+  - name: Student Course Content
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/teacher/content/upload-init:
+    post:
+      tags:
+        - Teacher Course Content
+      summary: Initialize direct upload for course content
+      description: |
+        Creates a placeholder `course_contents` row for a teacher-assigned batch and returns a presigned upload URL.
+
+        The backend derives the stored `contentType` from the validated MIME type. Upload-init supports:
+        - any `video/*` MIME type
+        - any `image/*` MIME type
+        - `application/pdf`
+        - `application/msword`
+        - `application/vnd.ms-powerpoint`
+        - `application/vnd.ms-excel`
+        - `application/vnd.openxmlformats-officedocument.*`
+        - `text/plain`
+        - `application/zip`
+
+        Unsafe types such as executables, scripts, and JARs are rejected with `Unsupported file type: <mimeType>`.
+
+        Request compatibility notes:
+        - canonical fields are `originalFileName`, `mimeType`, and `fileSize`
+        - the backend also accepts frontend-friendly aliases `fileName`/`filename`, `fileType`/`contentTypeMime`, and `size`
+        - `contentType` may be sent by older clients but is ignored for upload classification; MIME type is authoritative
+        - `orderIndex` defaults to `0` when omitted
+        - `status` defaults to `DRAFT` when omitted and only `DRAFT` or `PUBLISHED` are accepted at upload init time
+        - size limits are enforced by resolved category: `VIDEO` 500MB, `IMAGE` 10MB, `DOCUMENT` 20MB
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadInitRequest'
+            examples:
+              videoUpload:
+                value:
+                  batchId: 10
+                  courseId: 4
+                  title: Week 1 Session
+                  description: Kickoff recording
+                  originalFileName: week-1.mp4
+                  mimeType: video/mp4
+                  fileSize: 104857600
+                  orderIndex: 1
+                  status: PUBLISHED
+              imageUpload:
+                value:
+                  batchId: 10
+                  courseId: 4
+                  title: Whiteboard Snapshot
+                  description: Reference image for the class
+                  originalFileName: whiteboard.png
+                  mimeType: image/png
+                  fileSize: 2097152
+                  status: DRAFT
+              frontendCompatibleVideoUpload:
+                value:
+                  batchId: 10
+                  courseId: 4
+                  title: Week 1 Session
+                  description: Kickoff recording from frontend payload
+                  contentType: VIDEO
+                  fileName: week-1.mp4
+                  fileType: video/mp4
+                  size: 104857600
+              documentUpload:
+                value:
+                  batchId: 10
+                  courseId: 4
+                  title: Module 1 Slides
+                  description: Presentation handout
+                  originalFileName: module-1.pptx
+                  mimeType: application/vnd.openxmlformats-officedocument.presentationml.presentation
+                  fileSize: 3145728
+                  orderIndex: 2
+                  status: DRAFT
+      responses:
+        '201':
+          description: Upload initialized successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadInitApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+        '502':
+          $ref: '#/components/responses/StorageGatewayError'
+
+  /api/v1/teacher/content/{id}/complete-upload:
+    post:
+      tags:
+        - Teacher Course Content
+      summary: Complete direct upload for course content
+      description: |
+        Finalizes a placeholder content row after the client has uploaded the binary directly to Cloudflare R2.
+
+        The authenticated teacher must:
+        - belong to the same institute
+        - be assigned to the content batch
+        - be the same teacher who initialized the upload
+
+        On success the backend verifies the uploaded object in storage, copies back final metadata such as file size and mime type, derives the final content category from the stored MIME type, and marks `uploadCompleted=true`.
+
+        The direct upload request sent to R2 must use the exact `Content-Type` returned in `requiredHeaders`.
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteUploadRequest'
+            examples:
+              completeVideoUpload:
+                value:
+                  durationSeconds: 1800
+                  thumbnailUrl: https://cdn.example.com/content/thumb-25.jpg
+      responses:
+        '200':
+          description: Upload completed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+        '502':
+          $ref: '#/components/responses/StorageGatewayError'
+
+  /api/v1/teacher/content:
+    get:
+      tags:
+        - Teacher Course Content
+      summary: List finalized course content visible to the authenticated teacher
+      description: |
+        Returns finalized, non-deleted content for batches assigned to the authenticated teacher within the same institute.
+
+        Teachers can see:
+        - their own finalized uploads
+        - finalized uploads from other teachers assigned to the same batch
+
+        Incomplete placeholder uploads are not returned by this endpoint.
+      parameters:
+        - name: batchId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: courseId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CourseContentStatus'
+        - name: contentType
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CourseContentType'
+        - name: uploadedBy
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: title
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Content fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentListApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/teacher/content/{id}:
+    get:
+      tags:
+        - Teacher Course Content
+      summary: Get finalized course content details for the authenticated teacher
+      description: |
+        Returns a finalized, non-deleted content item when the authenticated teacher belongs to the same institute and is assigned to the content batch.
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      responses:
+        '200':
+          description: Content fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    put:
+      tags:
+        - Teacher Course Content
+      summary: Update course content metadata
+      description: Updates metadata for an existing content item. `externalUrl` is intended only for legacy `OTHER` content, while direct-upload content continues to use storage-backed fields.
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCourseContentRequest'
+            examples:
+              updateContent:
+                value:
+                  title: Week 1 Session Recording
+                  description: Updated recording title and thumbnail
+                  durationSeconds: 1825
+                  thumbnailUrl: https://cdn.example.com/content/thumb-25.jpg
+                  externalUrl: null
+                  orderIndex: 1
+                  status: PUBLISHED
+      responses:
+        '200':
+          description: Content updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+    delete:
+      tags:
+        - Teacher Course Content
+      summary: Soft delete a course content item
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      responses:
+        '200':
+          description: Content deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMutationApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/teacher/content/{id}/publish:
+    patch:
+      tags:
+        - Teacher Course Content
+      summary: Publish content
+      description: |
+        Sets content status to `PUBLISHED`.
+
+        For direct-upload content this requires `complete-upload` to have succeeded first. Legacy `OTHER` content can be published without storage finalization.
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      responses:
+        '200':
+          description: Content published successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/teacher/content/{id}/unpublish:
+    patch:
+      tags:
+        - Teacher Course Content
+      summary: Unpublish content
+      description: Sets content status back to `DRAFT`.
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      responses:
+        '200':
+          description: Content unpublished successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/teacher/content/{id}/archive:
+    patch:
+      tags:
+        - Teacher Course Content
+      summary: Archive content
+      description: Archives content. Archived content stays visible to authorized teachers but is hidden from student endpoints.
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      responses:
+        '200':
+          description: Content archived successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/teacher/content/reorder:
+    patch:
+      tags:
+        - Teacher Course Content
+      summary: Reorder content within a batch
+      description: Reorders content for a teacher-assigned batch within the authenticated teacher's institute.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderCourseContentRequest'
+            examples:
+              reorderContent:
+                value:
+                  batchId: 10
+                  items:
+                    - contentId: 25
+                      orderIndex: 0
+                    - contentId: 26
+                      orderIndex: 1
+      responses:
+        '200':
+          description: Content reordered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentArrayApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/student/content:
+    get:
+      tags:
+        - Student Course Content
+      summary: List published content visible to the authenticated student
+      description: |
+        Returns non-deleted content only when all of the following are true:
+        - the content belongs to the authenticated student's institute
+        - the student is assigned to the content batch
+        - content `status = PUBLISHED`
+        - the upload has been finalized, or the content type is legacy `OTHER`
+      parameters:
+        - name: batchId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: courseId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: title
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Content fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentListApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/student/content/{id}:
+    get:
+      tags:
+        - Student Course Content
+      summary: Get published content details for the authenticated student
+      description: Returns a single published, finalized content item that the authenticated student is allowed to access through batch membership in the same institute.
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      responses:
+        '200':
+          description: Content fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/student/content/{id}/access-url:
+    get:
+      tags:
+        - Student Course Content
+      summary: Generate a temporary private access URL for content
+      description: Generates a presigned private access URL for a student-visible content item. Only published, finalized content for the student's assigned batch can be accessed.
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      responses:
+        '200':
+          description: Access URL generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentContentAccessUrlApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '502':
+          $ref: '#/components/responses/StorageGatewayError'
+
+  /api/v1/student/content/{id}/progress:
+    post:
+      tags:
+        - Student Course Content
+      summary: Update student progress for a content item
+      parameters:
+        - $ref: '#/components/parameters/ContentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProgressRequest'
+            examples:
+              markComplete:
+                value:
+                  progressPercent: 100
+      responses:
+        '200':
+          description: Progress updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContentApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ContentId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+
+  responses:
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Validation failed
+            errors:
+              title: Title is required
+            timestamp: '2026-04-04T09:00:00Z'
+    AuthenticationRequiredError:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Authentication required
+            timestamp: '2026-04-04T09:00:00Z'
+    AccessDeniedError:
+      description: Access denied
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Teacher is not assigned to the requested batch
+            timestamp: '2026-04-04T09:00:00Z'
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Content not found
+            timestamp: '2026-04-04T09:00:00Z'
+    BusinessRuleError:
+      description: Business rule violation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Content must finish uploading before it can be published
+            timestamp: '2026-04-04T09:00:00Z'
+    PayloadTooLargeError:
+      description: Uploaded file exceeds configured size limit
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Maximum allowed video file size is 524288000 bytes
+            timestamp: '2026-04-04T09:00:00Z'
+    StorageGatewayError:
+      description: Storage provider error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            success: false
+            message: Failed to inspect object in storage
+            timestamp: '2026-04-04T09:00:00Z'
+
+  schemas:
+    CourseContentType:
+      type: string
+      enum:
+        - VIDEO
+        - IMAGE
+        - DOCUMENT
+        - OTHER
+
+    CourseContentStatus:
+      type: string
+      enum:
+        - DRAFT
+        - PUBLISHED
+        - ARCHIVED
+
+    StorageProviderType:
+      type: string
+      enum:
+        - R2
+
+    ApiErrorResponse:
+      type: object
+      required:
+        - success
+        - message
+        - timestamp
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Validation failed
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            field: error message
+        timestamp:
+          type: string
+          format: date-time
+
+    UploadInitRequest:
+      type: object
+      required:
+        - batchId
+        - courseId
+        - title
+        - originalFileName
+        - mimeType
+        - fileSize
+      properties:
+        batchId:
+          type: integer
+          format: int64
+          example: 10
+        courseId:
+          type: integer
+          format: int64
+          example: 4
+        title:
+          type: string
+          maxLength: 200
+          example: Week 1 Session
+        description:
+          type: string
+          maxLength: 5000
+          nullable: true
+          example: Kickoff recording
+        contentType:
+          $ref: '#/components/schemas/CourseContentType'
+          nullable: true
+          deprecated: true
+          description: |
+            Optional compatibility field for older clients.
+            The backend derives the persisted content type from `mimeType` and does not trust this field for upload classification.
+        originalFileName:
+          type: string
+          maxLength: 255
+          description: Canonical file-name field. The backend also accepts `fileName` and `filename` as request aliases.
+          example: week-1.mp4
+        mimeType:
+          type: string
+          maxLength: 255
+          description: |
+            Canonical mime-type field. The backend also accepts `fileType` and `contentTypeMime` as request aliases.
+            Allowed values are:
+            - `video/*`
+            - `image/*`
+            - `application/pdf`
+            - `application/msword`
+            - `application/vnd.ms-powerpoint`
+            - `application/vnd.ms-excel`
+            - `application/vnd.openxmlformats-officedocument.*`
+            - `text/plain`
+            - `application/zip`
+          example: video/mp4
+        fileSize:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            Canonical file-size field. The backend also accepts `size` as a request alias.
+            Size limits are resolved by MIME category:
+            - `VIDEO`: 524288000 bytes
+            - `IMAGE`: 10485760 bytes
+            - `DOCUMENT`: 20971520 bytes
+          example: 104857600
+        orderIndex:
+          type: integer
+          minimum: 0
+          description: Optional. Defaults to `0` when omitted.
+          example: 1
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - PUBLISHED
+          description: Optional. Defaults to `DRAFT` when omitted.
+          example: PUBLISHED
+
+    CompleteUploadRequest:
+      type: object
+      properties:
+        durationSeconds:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+          example: 1800
+        thumbnailUrl:
+          type: string
+          maxLength: 1000
+          nullable: true
+          example: https://cdn.example.com/content/thumb-25.jpg
+
+    UpdateCourseContentRequest:
+      type: object
+      required:
+        - title
+        - orderIndex
+        - status
+      properties:
+        title:
+          type: string
+          maxLength: 200
+          example: Week 1 Session Recording
+        description:
+          type: string
+          maxLength: 5000
+          nullable: true
+          example: Updated recording title and thumbnail
+        durationSeconds:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+          example: 1825
+        thumbnailUrl:
+          type: string
+          maxLength: 1000
+          nullable: true
+          example: https://cdn.example.com/content/thumb-25.jpg
+        externalUrl:
+          type: string
+          maxLength: 1000
+          nullable: true
+          example: https://example.com/live-session
+        orderIndex:
+          type: integer
+          minimum: 0
+          example: 1
+        status:
+          $ref: '#/components/schemas/CourseContentStatus'
+
+    ReorderCourseContentItemRequest:
+      type: object
+      required:
+        - contentId
+        - orderIndex
+      properties:
+        contentId:
+          type: integer
+          format: int64
+          example: 25
+        orderIndex:
+          type: integer
+          minimum: 0
+          example: 0
+
+    ReorderCourseContentRequest:
+      type: object
+      required:
+        - batchId
+        - items
+      properties:
+        batchId:
+          type: integer
+          format: int64
+          example: 10
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ReorderCourseContentItemRequest'
+
+    UpdateProgressRequest:
+      type: object
+      required:
+        - progressPercent
+      properties:
+        progressPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 100
+
+    UploadInitResponse:
+      type: object
+      required:
+        - contentId
+        - objectKey
+        - presignedUploadUrl
+        - requiredHeaders
+        - uploadExpirySeconds
+      properties:
+        contentId:
+          type: integer
+          format: int64
+          example: 25
+        objectKey:
+          type: string
+          example: institutes/1/courses/4/batches/10/content/25/550e8400-e29b-41d4-a716-446655440000-week-1.mp4
+        presignedUploadUrl:
+          type: string
+          format: uri
+          example: https://example.r2.cloudflarestorage.com/lms/institutes/1/courses/4/batches/10/content/25/550e8400-e29b-41d4-a716-446655440000-week-1.mp4?signature=abc
+        requiredHeaders:
+          type: object
+          additionalProperties:
+            type: string
+          description: Headers that must be sent unchanged during the direct PUT upload to R2.
+          example:
+            Content-Type: video/mp4
+        uploadExpirySeconds:
+          type: integer
+          format: int64
+          example: 900
+
+    StudentContentAccessUrlResponse:
+      type: object
+      required:
+        - contentId
+        - accessUrl
+        - expirySeconds
+        - expiresAt
+      properties:
+        contentId:
+          type: integer
+          format: int64
+          example: 25
+        accessUrl:
+          type: string
+          format: uri
+          example: https://example.r2.cloudflarestorage.com/lms/object?signature=abc
+        expirySeconds:
+          type: integer
+          format: int64
+          example: 300
+        expiresAt:
+          type: string
+          format: date-time
+          example: '2026-04-04T10:30:00Z'
+
+    CourseContentResponse:
+      type: object
+      required:
+        - id
+        - courseId
+        - courseTitle
+        - batchId
+        - batchName
+        - title
+        - contentType
+        - orderIndex
+        - status
+        - uploadCompleted
+        - uploadedByUserId
+        - uploadedByName
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 25
+        courseId:
+          type: integer
+          format: int64
+          example: 4
+        courseTitle:
+          type: string
+          example: Spring Boot Masterclass
+        batchId:
+          type: integer
+          format: int64
+          example: 10
+        batchName:
+          type: string
+          example: Spring Boot April
+        title:
+          type: string
+          example: Week 1 Session
+        description:
+          type: string
+          nullable: true
+          example: Kickoff recording
+        contentType:
+          $ref: '#/components/schemas/CourseContentType'
+        fileName:
+          type: string
+          nullable: true
+          example: 550e8400-e29b-41d4-a716-446655440000-week-1.mp4
+        originalFileName:
+          type: string
+          nullable: true
+          example: week-1.mp4
+        contentTypeMime:
+          type: string
+          nullable: true
+          example: video/mp4
+        fileSize:
+          type: integer
+          format: int64
+          nullable: true
+          example: 104857600
+        storageProvider:
+          $ref: '#/components/schemas/StorageProviderType'
+        durationSeconds:
+          type: integer
+          format: int64
+          nullable: true
+          example: 1800
+        thumbnailUrl:
+          type: string
+          nullable: true
+          example: https://cdn.example.com/content/thumb-25.jpg
+        externalUrl:
+          type: string
+          nullable: true
+          example: https://example.com/live-session
+        orderIndex:
+          type: integer
+          example: 1
+        status:
+          $ref: '#/components/schemas/CourseContentStatus'
+        uploadCompleted:
+          type: boolean
+          description: "`true` only after `complete-upload` succeeds for direct-upload content. Student visibility requires this for uploaded files."
+          example: true
+        uploadedByUserId:
+          type: integer
+          format: int64
+          example: 12
+        uploadedByName:
+          type: string
+          example: Teacher One
+        progressPercent:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 100
+          example: 100
+        completed:
+          type: boolean
+          nullable: true
+          example: true
+        lastAccessedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-04-04T10:00:00Z'
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-04-04T09:00:00Z'
+        updatedAt:
+          type: string
+          format: date-time
+          example: '2026-04-04T09:30:00Z'
+
+    CourseContentListResponse:
+      type: object
+      required:
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+        - last
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseContentResponse'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          example: 1
+        totalPages:
+          type: integer
+          example: 1
+        last:
+          type: boolean
+          example: true
+
+    DeleteMutationData:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 25
+
+    UploadInitApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Upload initialized successfully
+        data:
+          $ref: '#/components/schemas/UploadInitResponse'
+
+    CourseContentApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Content fetched successfully
+        data:
+          $ref: '#/components/schemas/CourseContentResponse'
+
+    CourseContentListApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Content fetched successfully
+        data:
+          $ref: '#/components/schemas/CourseContentListResponse'
+
+    CourseContentArrayApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Content reordered successfully
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseContentResponse'
+
+    StudentContentAccessUrlApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Access URL generated successfully
+        data:
+          $ref: '#/components/schemas/StudentContentAccessUrlResponse'
+
+    DeleteMutationApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Content deleted successfully
+        data:
+          $ref: '#/components/schemas/DeleteMutationData'

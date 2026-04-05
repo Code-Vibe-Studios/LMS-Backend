@@ -31,6 +31,28 @@ app:
   jwt:
     secret: ${JWT_SECRET:Y29kZXgtbG1zLXBsYXRmb3JtLWp3dC1zZWNyZXQtY2hhbmdlLW1lLWJlZm9yZS1wcm9kdWN0aW9u}
     access-token-expiration-minutes: ${JWT_ACCESS_TOKEN_EXPIRATION_MINUTES:120}
+  storage:
+    provider: r2
+    r2:
+      endpoint: https://55f43b83aa5610bc3f508a0bd3b2029c.r2.cloudflarestorage.com
+      region: apac
+      bucket: lms
+      access-key: d828d5df2403edc19d099971942c81ec
+      secret-key: 01ab4949e20576b45860e686f4293e1ad45dbfab0bea9c4ab5bffaf3617f53df
+      public-dev-url: https://pub-db3579b334744265bccd9e422614ae80.r2.dev
+      presigned-upload-expiry-seconds: ${APP_STORAGE_R2_PRESIGNED_UPLOAD_EXPIRY_SECONDS:900}
+      presigned-download-expiry-seconds: ${APP_STORAGE_R2_PRESIGNED_DOWNLOAD_EXPIRY_SECONDS:300}
+    content:
+      allowed-document-mime-types:
+        - application/pdf
+        - application/msword
+        - application/vnd.ms-powerpoint
+        - application/vnd.ms-excel
+        - text/plain
+        - application/zip
+      max-video-size: ${APP_STORAGE_CONTENT_MAX_VIDEO_SIZE:524288000}
+      max-image-size: ${APP_STORAGE_CONTENT_MAX_IMAGE_SIZE:10485760}
+      max-document-size: ${APP_STORAGE_CONTENT_MAX_DOCUMENT_SIZE:20971520}
 
 springdoc:
   api-docs:
