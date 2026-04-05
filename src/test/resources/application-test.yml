@@ -13,6 +13,7 @@ spring:
         dialect: org.hibernate.dialect.H2Dialect
   flyway:
     enabled: true
+    locations: classpath:db/test-migration
   jackson:
     default-property-inclusion: non_null
 
@@ -23,3 +24,25 @@ app:
   jwt:
     secret: Y29kZXgtdGVzdC1qd3Qtc2VjcmV0LWNoYW5nZS1tZS1mb3ItdGVzdGluZy1vbmx5LTAxMjM0NTY=
     access-token-expiration-minutes: 120
+  storage:
+    provider: r2
+    r2:
+      endpoint: http://localhost:9000
+      region: apac
+      bucket: lms
+      access-key: test-access-key
+      secret-key: test-secret-key
+      public-dev-url:
+      presigned-upload-expiry-seconds: 900
+      presigned-download-expiry-seconds: 300
+    content:
+      allowed-document-mime-types:
+        - application/pdf
+        - application/msword
+        - application/vnd.ms-powerpoint
+        - application/vnd.ms-excel
+        - text/plain
+        - application/zip
+      max-video-size: 524288000
+      max-image-size: 10485760
+      max-document-size: 20971520

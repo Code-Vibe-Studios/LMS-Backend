@@ -74,9 +74,29 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, exception.getMessage(), Map.of());
     }
 
+    @ExceptionHandler(InvalidBatchMappingException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidBatchMappingException(InvalidBatchMappingException exception) {
+        return build(HttpStatus.BAD_REQUEST, exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(InvalidFileTypeException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidFileTypeException(InvalidFileTypeException exception) {
+        return build(HttpStatus.BAD_REQUEST, exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(FileSizeLimitExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleFileSizeLimitExceededException(FileSizeLimitExceededException exception) {
+        return build(HttpStatus.PAYLOAD_TOO_LARGE, exception.getMessage(), Map.of());
+    }
+
     @ExceptionHandler({BusinessRuleException.class, BusinessException.class, IllegalStateException.class})
     public ResponseEntity<ApiErrorResponse> handleBusinessFailure(RuntimeException exception) {
         return build(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(StorageOperationException.class)
+    public ResponseEntity<ApiErrorResponse> handleStorageOperationException(StorageOperationException exception) {
+        return build(HttpStatus.BAD_GATEWAY, exception.getMessage(), Map.of());
     }
 
     @ExceptionHandler(BadCredentialsException.class)
