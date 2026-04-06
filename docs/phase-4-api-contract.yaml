@@ -1,0 +1,1429 @@
+openapi: 3.1.0
+info:
+  title: LMS Platform Backend API
+  version: 1.0.0-phase-4
+  description: |
+    API contract for everything currently implemented in Phase 4 of the LMS backend.
+
+    This contract builds on the authentication and administrative flows documented in:
+    - `docs/phase-1-api-contract.yaml`
+    - `docs/phase-2-api-contract.yaml`
+    - `docs/phase-3-api-contract.yaml`
+
+    Implemented capability areas:
+    - Institute admin live class scheduling and lifecycle management
+    - Teacher live class start, end, meeting payload, and participant-event capture
+    - Student live class discovery, join/leave attendance capture, and meeting payload retrieval
+    - Attendance export as Excel
+    - Private recording finalization and short-lived playback URL generation
+    - Internal Jitsi/Jibri recording callback handling
+
+    Core business rules:
+    - Only `INSTITUTE_ADMIN` can create or cancel live classes.
+    - `TEACHER` can start and end a session only when assigned to the batch.
+    - `INSTITUTE_ADMIN` can also end a session inside the same institute.
+    - `STUDENT` can join only when assigned to the batch and the session is `SCHEDULED` or `LIVE`.
+    - Attendance is institute-scoped and batch-scoped.
+    - Recordings are stored in private S3-compatible storage and exposed only through short-lived signed playback URLs.
+    - Students can access recordings only when assigned to the session batch and the recording is `AVAILABLE`.
+    - No permanent public recording URLs are returned by the API.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: Institute Admin Live Classes
+  - name: Teacher Live Classes
+  - name: Student Live Classes
+  - name: Student Recordings
+  - name: Internal Jitsi
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/institute-admin/live-classes:
+    post:
+      tags:
+        - Institute Admin Live Classes
+      summary: Schedule a live class
+      description: |
+        Creates a Jitsi-backed live class session for a batch in the authenticated institute.
+
+        Rules:
+        - caller must be an institute admin
+        - batch and course must belong to the same institute
+        - batch must belong to the supplied course
+        - host teacher must already be assigned to the batch
+        - room name is generated server-side and contains no PII
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLiveClassRequest'
+            examples:
+              schedulePhysicsClass:
+                value:
+                  courseId: 4
+                  batchId: 10
+                  hostTeacherId: 12
+                  title: Physics Live Revision
+                  description: Motion and vectors revision class
+                  scheduledStartAt: '2026-04-08T10:00:00Z'
+                  scheduledEndAt: '2026-04-08T11:00:00Z'
+                  autoRecordEnabled: true
+                  attendanceRequired: true
+      responses:
+        '201':
+          description: Live class created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassDetailApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+    get:
+      tags:
+        - Institute Admin Live Classes
+      summary: List institute live classes
+      parameters:
+        - name: batchId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: courseId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/LiveClassStatus'
+      responses:
+        '200':
+          description: Live classes fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassArrayApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/institute-admin/live-classes/{id}:
+    get:
+      tags:
+        - Institute Admin Live Classes
+      summary: Get institute live class detail
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Live class fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassDetailApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/institute-admin/live-classes/{id}/cancel:
+    patch:
+      tags:
+        - Institute Admin Live Classes
+      summary: Cancel a scheduled live class
+      description: Only sessions in `SCHEDULED` state can be cancelled.
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Live class cancelled successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassDetailApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/institute-admin/live-classes/{id}/end:
+    patch:
+      tags:
+        - Institute Admin Live Classes
+      summary: End a live class as institute admin
+      description: |
+        Ends the session for the authenticated institute admin.
+
+        On success:
+        - `actualEndAt` is set when missing
+        - session `status` becomes `COMPLETED`
+        - session `recordingStatus` becomes `PROCESSING` when auto recording is enabled
+        - open attendance windows are reconciled
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EndLiveClassRequest'
+            examples:
+              adminEnd:
+                value:
+                  reason: Session concluded by institute admin
+      responses:
+        '200':
+          description: Live class ended successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassDetailApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/institute-admin/live-classes/{id}/attendance.xlsx:
+    get:
+      tags:
+        - Institute Admin Live Classes
+      summary: Export attendance as Excel
+      description: |
+        Generates an XLSX workbook named `attendance_<course>_<batch>_<yyyy-mm-dd>.xlsx`
+        with sheet name `Attendance`.
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Attendance workbook generated successfully
+          headers:
+            Content-Disposition:
+              description: Attachment filename for the workbook
+              schema:
+                type: string
+                example: attachment; filename="attendance_physics_batch_a_2026-04-08.xlsx"
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/teacher/live-classes:
+    get:
+      tags:
+        - Teacher Live Classes
+      summary: List live classes visible to the authenticated teacher
+      description: Returns sessions only for batches assigned to the authenticated teacher inside the same institute.
+      parameters:
+        - name: batchId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: courseId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/LiveClassStatus'
+      responses:
+        '200':
+          description: Live classes fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassArrayApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/teacher/live-classes/{id}:
+    get:
+      tags:
+        - Teacher Live Classes
+      summary: Get live class detail for assigned teacher
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Live class fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassDetailApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/teacher/live-classes/{id}/start:
+    post:
+      tags:
+        - Teacher Live Classes
+      summary: Start a live class
+      description: |
+        Starts the session for an assigned teacher.
+
+        On first start:
+        - `actualStartAt` is set to the current timestamp
+        - `status` becomes `LIVE`
+        - `recordingStatus` becomes `RECORDING` when auto recording is enabled
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Live class started successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassDetailApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/teacher/live-classes/{id}/end:
+    patch:
+      tags:
+        - Teacher Live Classes
+      summary: End a live class as teacher
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EndLiveClassRequest'
+            examples:
+              teacherEnd:
+                value:
+                  reason: Class finished successfully
+      responses:
+        '200':
+          description: Live class ended successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassDetailApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/teacher/live-classes/{id}/meeting-payload:
+    get:
+      tags:
+        - Teacher Live Classes
+      summary: Build Jitsi meeting payload for teacher
+      description: |
+        Returns the payload expected by `@jitsi/react-sdk` `JitsiMeeting`.
+
+        The backend generates:
+        - `domain`
+        - server-side `roomName`
+        - optional `jwt`
+        - `userInfo`-equivalent identity fields
+        - config overrides for self-hosted recording controls
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Meeting payload generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JitsiJoinPayloadApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/teacher/live-classes/{id}/events:
+    post:
+      tags:
+        - Teacher Live Classes
+      summary: Record participant events from teacher client
+      description: |
+        Records join or leave events captured by the teacher client.
+
+        Supported roles:
+        - `TEACHER`
+        - `STUDENT`
+        - `INSTITUTE_ADMIN`
+
+        When role is `STUDENT`, the user must belong to the session batch and attendance is updated.
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipantEventRequest'
+            examples:
+              recordStudentJoin:
+                value:
+                  userId: 41
+                  role: STUDENT
+                  eventType: JOIN
+                  eventAt: '2026-04-08T10:02:15Z'
+      responses:
+        '200':
+          description: Participant event recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantEventApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/student/live-classes:
+    get:
+      tags:
+        - Student Live Classes
+      summary: List live classes visible to the authenticated student
+      description: Returns sessions only for batches assigned to the authenticated student inside the same institute.
+      parameters:
+        - name: batchId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: courseId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/LiveClassStatus'
+      responses:
+        '200':
+          description: Live classes fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassArrayApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/student/live-classes/{id}:
+    get:
+      tags:
+        - Student Live Classes
+      summary: Get live class detail for assigned student
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Live class fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveClassDetailApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/student/live-classes/{id}/meeting-payload:
+    get:
+      tags:
+        - Student Live Classes
+      summary: Build Jitsi meeting payload for student
+      description: Student payload is available only for `SCHEDULED` or `LIVE` sessions assigned to the student's batch.
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Meeting payload generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JitsiJoinPayloadApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/student/live-classes/{id}/join:
+    post:
+      tags:
+        - Student Live Classes
+      summary: Record student join for attendance
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Join recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionActionApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/student/live-classes/{id}/leave:
+    post:
+      tags:
+        - Student Live Classes
+      summary: Record student leave for attendance
+      parameters:
+        - $ref: '#/components/parameters/LiveClassId'
+      responses:
+        '200':
+          description: Leave recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionActionApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/student/recordings:
+    get:
+      tags:
+        - Student Recordings
+      summary: List recordings visible to the authenticated student
+      description: |
+        Returns only recordings that are:
+        - in the same institute
+        - attached to a session batch assigned to the student
+        - marked `AVAILABLE`
+        - marked `visibleToStudents=true`
+      parameters:
+        - name: batchId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: courseId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Recordings fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingArrayApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/student/recordings/{recordingId}:
+    get:
+      tags:
+        - Student Recordings
+      summary: Get recording detail
+      parameters:
+        - $ref: '#/components/parameters/RecordingId'
+      responses:
+        '200':
+          description: Recording fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/student/recordings/{recordingId}/playback-url:
+    get:
+      tags:
+        - Student Recordings
+      summary: Generate short-lived playback URL
+      description: |
+        Returns a temporary signed URL for private playback.
+
+        Security rules:
+        - no permanent object URL is returned
+        - response is authorized against student-to-batch mapping
+        - `canDownload` is always `false`
+      parameters:
+        - $ref: '#/components/parameters/RecordingId'
+      responses:
+        '200':
+          description: Playback URL generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackUrlApiResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequiredError'
+        '403':
+          $ref: '#/components/responses/AccessDeniedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/internal/jitsi/recordings/finalized:
+    post:
+      tags:
+        - Internal Jitsi
+      summary: Finalize Jitsi/Jibri recording after upload
+      description: |
+        Internal callback used by Jibri finalize automation or a sidecar uploader after the recording has been uploaded
+        to private S3-compatible storage.
+
+        The backend:
+        - validates the shared secret header
+        - resolves the session by `roomName` and `sessionId`
+        - verifies the object exists in storage
+        - stores private recording metadata
+        - marks the session recording status as `AVAILABLE`
+      security:
+        - internalSharedSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingFinalizedRequest'
+            examples:
+              finalizedRecording:
+                value:
+                  sessionId: 101
+                  roomName: lms-12-45-a8f3b7c1
+                  objectKey: institutes/12/courses/7/batches/45/sessions/101/recordings/physics-revision.mp4
+                  fileName: physics-revision.mp4
+                  mimeType: video/mp4
+                  sizeBytes: 734003200
+                  durationSeconds: 3540
+                  checksum: sha256:2d1e5dd7f3f2b7a0
+                  recordingStartedAt: '2026-04-08T10:00:05Z'
+                  recordingEndedAt: '2026-04-08T10:59:12Z'
+                  visibleToStudents: true
+      responses:
+        '200':
+          description: Recording finalized successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Invalid or missing internal secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+        '502':
+          $ref: '#/components/responses/StorageGatewayError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    internalSharedSecret:
+      type: apiKey
+      in: header
+      name: X-Internal-Secret
+
+  parameters:
+    LiveClassId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    RecordingId:
+      name: recordingId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    AuthenticationRequiredError:
+      description: Authentication is required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    AccessDeniedError:
+      description: Authenticated user is not allowed to perform this action
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFoundError:
+      description: Referenced resource does not exist in the current tenant scope
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BusinessRuleError:
+      description: Request violates a business rule
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    StorageGatewayError:
+      description: Backing object storage could not be reached or validated
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    LiveClassProvider:
+      type: string
+      enum:
+        - JITSI
+
+    LiveClassStatus:
+      type: string
+      enum:
+        - SCHEDULED
+        - LIVE
+        - COMPLETED
+        - CANCELLED
+        - FAILED
+
+    LiveClassRecordingStatus:
+      type: string
+      enum:
+        - NOT_STARTED
+        - RECORDING
+        - PROCESSING
+        - AVAILABLE
+        - FAILED
+
+    LiveClassParticipantEventType:
+      type: string
+      enum:
+        - JOIN
+        - LEAVE
+
+    LiveClassParticipantEventSource:
+      type: string
+      enum:
+        - LMS
+        - JITSI_WEBHOOK
+        - RECONCILED
+
+    RoleType:
+      type: string
+      enum:
+        - INSTITUTE_ADMIN
+        - TEACHER
+        - STUDENT
+
+    ErrorResponse:
+      type: object
+      required:
+        - status
+        - message
+        - timestamp
+      properties:
+        status:
+          type: integer
+          example: 422
+        message:
+          type: string
+          example: Teacher is not assigned to this batch
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            scheduledEndAt: Scheduled end time must be after scheduled start time
+        timestamp:
+          type: string
+          format: date-time
+
+    CreateLiveClassRequest:
+      type: object
+      required:
+        - courseId
+        - batchId
+        - hostTeacherId
+        - title
+        - scheduledStartAt
+        - scheduledEndAt
+      properties:
+        courseId:
+          type: integer
+          format: int64
+          example: 4
+        batchId:
+          type: integer
+          format: int64
+          example: 10
+        hostTeacherId:
+          type: integer
+          format: int64
+          example: 12
+        title:
+          type: string
+          maxLength: 200
+          example: Physics Live Revision
+        description:
+          type: string
+          maxLength: 5000
+          nullable: true
+          example: Motion and vectors revision class
+        scheduledStartAt:
+          type: string
+          format: date-time
+          example: '2026-04-08T10:00:00Z'
+        scheduledEndAt:
+          type: string
+          format: date-time
+          example: '2026-04-08T11:00:00Z'
+        autoRecordEnabled:
+          type: boolean
+          default: true
+          example: true
+        attendanceRequired:
+          type: boolean
+          default: true
+          example: true
+
+    EndLiveClassRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: Session concluded successfully
+
+    ParticipantEventRequest:
+      type: object
+      required:
+        - eventType
+      properties:
+        userId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional. Defaults to the authenticated teacher for teacher-role events.
+          example: 41
+        role:
+          $ref: '#/components/schemas/RoleType'
+        eventType:
+          $ref: '#/components/schemas/LiveClassParticipantEventType'
+        eventAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-04-08T10:02:15Z'
+
+    RecordingFinalizedRequest:
+      type: object
+      required:
+        - sessionId
+        - roomName
+        - objectKey
+        - fileName
+        - mimeType
+        - sizeBytes
+      properties:
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+        roomName:
+          type: string
+          maxLength: 255
+          example: lms-12-45-a8f3b7c1
+        objectKey:
+          type: string
+          maxLength: 1000
+          example: institutes/12/courses/7/batches/45/sessions/101/recordings/physics-revision.mp4
+        fileName:
+          type: string
+          maxLength: 255
+          example: physics-revision.mp4
+        mimeType:
+          type: string
+          maxLength: 255
+          example: video/mp4
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 734003200
+        durationSeconds:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+          example: 3540
+        checksum:
+          type: string
+          maxLength: 255
+          nullable: true
+          example: sha256:2d1e5dd7f3f2b7a0
+        recordingStartedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-04-08T10:00:05Z'
+        recordingEndedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-04-08T10:59:12Z'
+        visibleToStudents:
+          type: boolean
+          nullable: true
+          description: Defaults to `true` when omitted.
+          example: true
+
+    LiveClassSummaryResponse:
+      type: object
+      required:
+        - id
+        - courseId
+        - courseTitle
+        - batchId
+        - batchName
+        - hostTeacherId
+        - hostTeacherName
+        - title
+        - provider
+        - status
+        - recordingStatus
+        - scheduledStartAt
+        - scheduledEndAt
+        - autoRecordEnabled
+        - attendanceRequired
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 101
+        courseId:
+          type: integer
+          format: int64
+          example: 7
+        courseTitle:
+          type: string
+          example: Physics
+        batchId:
+          type: integer
+          format: int64
+          example: 45
+        batchName:
+          type: string
+          example: Batch A
+        hostTeacherId:
+          type: integer
+          format: int64
+          example: 12
+        hostTeacherName:
+          type: string
+          example: Anita Rao
+        title:
+          type: string
+          example: Physics Live Revision
+        description:
+          type: string
+          nullable: true
+          example: Motion and vectors revision class
+        provider:
+          $ref: '#/components/schemas/LiveClassProvider'
+        status:
+          $ref: '#/components/schemas/LiveClassStatus'
+        recordingStatus:
+          $ref: '#/components/schemas/LiveClassRecordingStatus'
+        scheduledStartAt:
+          type: string
+          format: date-time
+        scheduledEndAt:
+          type: string
+          format: date-time
+        actualStartAt:
+          type: string
+          format: date-time
+          nullable: true
+        actualEndAt:
+          type: string
+          format: date-time
+          nullable: true
+        autoRecordEnabled:
+          type: boolean
+          example: true
+        attendanceRequired:
+          type: boolean
+          example: true
+
+    LiveClassDetailResponse:
+      allOf:
+        - $ref: '#/components/schemas/LiveClassSummaryResponse'
+        - type: object
+          required:
+            - instituteId
+            - createdByAdminId
+            - createdByAdminName
+            - jitsiDomain
+            - roomName
+            - createdAt
+            - updatedAt
+          properties:
+            instituteId:
+              type: integer
+              format: int64
+              example: 12
+            createdByAdminId:
+              type: integer
+              format: int64
+              example: 3
+            createdByAdminName:
+              type: string
+              example: Priya Singh
+            jitsiDomain:
+              type: string
+              example: meet.yourdomain.com
+            roomName:
+              type: string
+              example: lms-12-45-a8f3b7c1
+            recording:
+              $ref: '#/components/schemas/RecordingResponse'
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+
+    JitsiJoinPayloadResponse:
+      type: object
+      required:
+        - sessionId
+        - domain
+        - roomName
+        - displayName
+        - email
+        - role
+        - subject
+        - canStart
+        - canJoin
+        - recordingEnabled
+        - configOverrides
+      properties:
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+        domain:
+          type: string
+          example: meet.yourdomain.com
+        roomName:
+          type: string
+          example: lms-12-45-a8f3b7c1
+        jwt:
+          type: string
+          nullable: true
+          description: Optional JWT, returned only when JWT-secured Jitsi is enabled for the deployment.
+        displayName:
+          type: string
+          example: Anita Rao
+        email:
+          type: string
+          format: email
+          example: anita@school.com
+        role:
+          type: string
+          example: TEACHER
+        subject:
+          type: string
+          example: Physics - Batch A
+        canStart:
+          type: boolean
+          example: true
+        canJoin:
+          type: boolean
+          example: true
+        recordingEnabled:
+          type: boolean
+          example: true
+        configOverrides:
+          type: object
+          additionalProperties: true
+          example:
+            fileRecordingsEnabled: true
+            fileRecordingsServiceEnabled: true
+            localRecording:
+              disable: true
+            recordings:
+              showRecordingLink: false
+
+    RecordingResponse:
+      type: object
+      required:
+        - id
+        - sessionId
+        - sessionTitle
+        - courseId
+        - courseTitle
+        - batchId
+        - batchName
+        - originalFileName
+        - mimeType
+        - sizeBytes
+        - processingStatus
+        - visibleToStudents
+        - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 9001
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+        sessionTitle:
+          type: string
+          example: Physics Live Revision
+        courseId:
+          type: integer
+          format: int64
+          example: 7
+        courseTitle:
+          type: string
+          example: Physics
+        batchId:
+          type: integer
+          format: int64
+          example: 45
+        batchName:
+          type: string
+          example: Batch A
+        originalFileName:
+          type: string
+          example: physics-revision.mp4
+        mimeType:
+          type: string
+          example: video/mp4
+        sizeBytes:
+          type: integer
+          format: int64
+          example: 734003200
+        durationSeconds:
+          type: integer
+          format: int64
+          nullable: true
+          example: 3540
+        checksum:
+          type: string
+          nullable: true
+          example: sha256:2d1e5dd7f3f2b7a0
+        recordingStartedAt:
+          type: string
+          format: date-time
+          nullable: true
+        recordingEndedAt:
+          type: string
+          format: date-time
+          nullable: true
+        processingStatus:
+          $ref: '#/components/schemas/LiveClassRecordingStatus'
+        visibleToStudents:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+
+    PlaybackUrlResponse:
+      type: object
+      required:
+        - url
+        - expiresAt
+        - canDownload
+      properties:
+        url:
+          type: string
+          format: uri
+          example: https://storage.example.com/private/object?signature=abc
+        expiresAt:
+          type: string
+          format: date-time
+          example: '2026-04-08T12:15:00Z'
+        canDownload:
+          type: boolean
+          example: false
+
+    SessionActionData:
+      type: object
+      required:
+        - sessionId
+      properties:
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+
+    ParticipantEventData:
+      type: object
+      required:
+        - sessionId
+        - eventType
+      properties:
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+        eventType:
+          $ref: '#/components/schemas/LiveClassParticipantEventType'
+
+    LiveClassDetailApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Live class created successfully
+        data:
+          $ref: '#/components/schemas/LiveClassDetailResponse'
+
+    LiveClassArrayApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Live classes fetched successfully
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveClassSummaryResponse'
+
+    JitsiJoinPayloadApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Meeting payload generated successfully
+        data:
+          $ref: '#/components/schemas/JitsiJoinPayloadResponse'
+
+    RecordingApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Recording fetched successfully
+        data:
+          $ref: '#/components/schemas/RecordingResponse'
+
+    RecordingArrayApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Recordings fetched successfully
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecordingResponse'
+
+    PlaybackUrlApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Playback URL generated successfully
+        data:
+          $ref: '#/components/schemas/PlaybackUrlResponse'
+
+    SessionActionApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Join recorded successfully
+        data:
+          $ref: '#/components/schemas/SessionActionData'
+
+    ParticipantEventApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Participant event recorded successfully
+        data:
+          $ref: '#/components/schemas/ParticipantEventData'

@@ -17,6 +17,23 @@ spring:
   jackson:
     default-property-inclusion: non_null
 
+jitsi:
+  domain: meet.test.example.com
+  jwt:
+    enabled: false
+    app-id:
+    key-id:
+    private-key:
+  features:
+    file-recordings-enabled: true
+    file-recordings-service-enabled: true
+    local-recording-disable: true
+    show-recording-link: false
+
+internal:
+  jitsi:
+    shared-secret: test-live-class-secret
+
 app:
   cors:
     allowed-origins:

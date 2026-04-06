@@ -24,6 +24,23 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
+jitsi:
+  domain: ${JITSI_DOMAIN:meet.jit.si}
+  jwt:
+    enabled: ${JITSI_JWT_ENABLED:false}
+    app-id: ${JITSI_JWT_APP_ID:}
+    key-id: ${JITSI_JWT_KEY_ID:}
+    private-key: ${JITSI_JWT_PRIVATE_KEY:}
+  features:
+    file-recordings-enabled: true
+    file-recordings-service-enabled: true
+    local-recording-disable: true
+    show-recording-link: false
+
+internal:
+  jitsi:
+    shared-secret: ${INTERNAL_JITSI_SHARED_SECRET:change-me-before-production}
+
 app:
   cors:
     allowed-origins:

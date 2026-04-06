@@ -6,6 +6,7 @@ import com.example.lms.storage.config.StorageProperties;
 import com.example.lms.storage.dto.PresignedDownloadUrlResponse;
 import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
+import java.io.InputStream;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,6 +23,7 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
@@ -66,8 +68,15 @@ public class R2StorageService implements StorageService {
 
     @Override
     public PresignedDownloadUrlResponse generatePresignedDownloadUrl(String objectKey, String responseFileName) {
+        return generatePresignedGetUrl(
+                objectKey,
+                responseFileName,
+                storageProperties.getR2().getPresignedDownloadExpirySeconds());
+    }
+
+    @Override
+    public PresignedDownloadUrlResponse generatePresignedGetUrl(String objectKey, String responseFileName, long expirySeconds) {
         try {
-            long expirySeconds = storageProperties.getR2().getPresignedDownloadExpirySeconds();
             GetObjectRequest.Builder requestBuilder = GetObjectRequest.builder()
                     .bucket(getBucketName())
                     .key(objectKey);
@@ -116,6 +125,22 @@ public class R2StorageService implements StorageService {
     }
 
     @Override
+    public void uploadInputStream(String objectKey, InputStream inputStream, long contentLength, String mimeType) {
+        try {
+            s3Client.putObject(
+                    PutObjectRequest.builder()
+                            .bucket(getBucketName())
+                            .key(objectKey)
+                            .contentType(mimeType)
+                            .build(),
+                    RequestBody.fromInputStream(inputStream, contentLength)
+            );
+        } catch (RuntimeException exception) {
+            throw new StorageOperationException("Failed to upload object to storage", exception);
+        }
+    }
+
+    @Override
     public void deleteObject(String objectKey) {
         try {
             s3Client.deleteObject(DeleteObjectRequest.builder()
@@ -137,6 +162,22 @@ public class R2StorageService implements StorageService {
                 contentId,
                 UUID.randomUUID(),
                 sanitizedFileName
+        );
+    }
+
+    @Override
+    public String buildSessionRecordingObjectKey(
+            Long instituteId,
+            Long courseId,
+            Long batchId,
+            Long sessionId,
+            String originalFileName) {
+        return "institutes/%d/courses/%d/batches/%d/sessions/%d/recordings/%s".formatted(
+                instituteId,
+                courseId,
+                batchId,
+                sessionId,
+                sanitizeFileName(originalFileName)
         );
     }
 
