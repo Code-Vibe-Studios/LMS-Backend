@@ -58,8 +58,8 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers(
-                                "/api/v1/auth/**",
                                 "/api/v1/internal/jitsi/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
