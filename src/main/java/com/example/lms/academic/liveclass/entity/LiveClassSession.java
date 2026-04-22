@@ -107,6 +107,21 @@ public class LiveClassSession extends BaseEntity {
     @Column(name = "recording_status", nullable = false, length = 20)
     private LiveClassRecordingStatus recordingStatus;
 
+    @Column(name = "recording_processing_started_at")
+    private Instant recordingProcessingStartedAt;
+
+    @Column(name = "recording_estimated_available_at")
+    private Instant recordingEstimatedAvailableAt;
+
+    @Column(name = "recording_progress_percent")
+    private Integer recordingProgressPercent;
+
+    @Column(name = "recording_status_message", length = 500)
+    private String recordingStatusMessage;
+
+    @Column(name = "recording_failure_reason", length = 1000)
+    private String recordingFailureReason;
+
     @Column(name = "auto_record_enabled", nullable = false)
     private boolean autoRecordEnabled;
 

@@ -15,8 +15,8 @@ info:
     - Teacher live class start, end, meeting payload, and participant-event capture
     - Student live class discovery, join/leave attendance capture, and meeting payload retrieval
     - Attendance export as Excel
-    - Private recording finalization and short-lived playback URL generation
-    - Internal Jitsi/Jibri recording callback handling
+    - Private recording upload initialization, processing updates, finalization, and short-lived playback URL generation
+    - Internal Jitsi/Jibri recording callback handling with ETA/countdown support
 
     Core business rules:
     - Only `INSTITUTE_ADMIN` can create or cancel live classes.
@@ -57,6 +57,8 @@ paths:
         - batch must belong to the supplied course
         - host teacher must already be assigned to the batch
         - room name is generated server-side and contains no PII
+        - `autoRecordEnabled` defaults to `true` only when the configured Jitsi domain supports managed recordings
+        - public `meet.jit.si` deployments are treated as unsupported for managed recording upload/finalize callbacks
       requestBody:
         required: true
         content:
@@ -666,6 +668,119 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
 
+  /api/v1/internal/jitsi/recordings/upload-init:
+    post:
+      tags:
+        - Internal Jitsi
+      summary: Initialize managed recording upload for a Jitsi/Jibri sidecar
+      description: |
+        Internal callback used by a managed Jibri uploader to obtain the R2 upload target and the follow-up
+        callback paths needed to report processing progress and finalize the recording.
+
+        The backend:
+        - validates the shared secret header
+        - resolves the session by `roomName` and `sessionId`
+        - verifies managed recording is enabled for the session
+        - returns a presigned upload URL, object key, and callback paths
+        - marks the session recording status as `PROCESSING`
+      security:
+        - internalSharedSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingUploadInitRequest'
+            examples:
+              initializeUpload:
+                value:
+                  sessionId: 101
+                  roomName: lms-12-45-a8f3b7c1
+                  fileName: physics-revision.mp4
+                  mimeType: video/mp4
+                  visibleToStudents: true
+      responses:
+        '200':
+          description: Recording upload initialized successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingUploadInitApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Invalid or missing internal secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
+  /api/v1/internal/jitsi/recordings/status:
+    post:
+      tags:
+        - Internal Jitsi
+      summary: Update managed recording processing status and ETA
+      description: |
+        Internal callback used by Jibri or a managed recording sidecar while the uploaded file is being processed.
+
+        When Jitsi/Jibri provides an estimated ready timestamp, the backend stores it on the live class session and
+        exposes both:
+        - `recordingEstimatedAvailableAt`
+        - `recordingAvailabilityEtaSeconds`
+
+        through the institute admin, teacher, and student live-class list/detail APIs so the frontend can render a
+        countdown timer.
+      security:
+        - internalSharedSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingStatusUpdateRequest'
+            examples:
+              processingUpdate:
+                value:
+                  sessionId: 101
+                  roomName: lms-12-45-a8f3b7c1
+                  status: PROCESSING
+                  processingStartedAt: '2026-04-08T11:00:00Z'
+                  estimatedAvailableAt: '2026-04-08T11:06:30Z'
+                  recordingProgressPercent: 35
+                  statusMessage: Jibri upload complete. Transcoding in progress.
+              failedUpdate:
+                value:
+                  sessionId: 101
+                  roomName: lms-12-45-a8f3b7c1
+                  status: FAILED
+                  processingStartedAt: '2026-04-08T11:00:00Z'
+                  recordingProgressPercent: 60
+                  statusMessage: Recording processing failed.
+                  failureReason: Transcoder failed to generate the final MP4
+      responses:
+        '200':
+          description: Recording status updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingStatusUpdateApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Invalid or missing internal secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/BusinessRuleError'
+
   /api/v1/internal/jitsi/recordings/finalized:
     post:
       tags:
@@ -899,6 +1014,10 @@ components:
         autoRecordEnabled:
           type: boolean
           default: true
+          description: |
+            Optional. Defaults to `true` only when the configured Jitsi domain supports managed recordings.
+            On unsupported public Jitsi domains such as `meet.jit.si`, the backend defaults this to `false`
+            and rejects explicit `true` values.
           example: true
         attendanceRequired:
           type: boolean
@@ -997,6 +1116,86 @@ components:
           description: Defaults to `true` when omitted.
           example: true
 
+    RecordingUploadInitRequest:
+      type: object
+      required:
+        - sessionId
+        - roomName
+        - fileName
+        - mimeType
+      properties:
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+        roomName:
+          type: string
+          maxLength: 255
+          example: lms-12-45-a8f3b7c1
+        fileName:
+          type: string
+          maxLength: 255
+          example: physics-revision.mp4
+        mimeType:
+          type: string
+          maxLength: 255
+          example: video/mp4
+        visibleToStudents:
+          type: boolean
+          nullable: true
+          description: Defaults to `true` when omitted.
+          example: true
+
+    RecordingStatusUpdateRequest:
+      type: object
+      required:
+        - sessionId
+        - roomName
+        - status
+      properties:
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+        roomName:
+          type: string
+          maxLength: 255
+          example: lms-12-45-a8f3b7c1
+        status:
+          type: string
+          description: Only `PROCESSING` and `FAILED` are accepted by this callback.
+          enum:
+            - PROCESSING
+            - FAILED
+        processingStartedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-04-08T11:00:00Z'
+        estimatedAvailableAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Optional ETA supplied by Jitsi/Jibri when processing can estimate completion.
+          example: '2026-04-08T11:06:30Z'
+        recordingProgressPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          nullable: true
+          example: 35
+        statusMessage:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: Jibri upload complete. Transcoding in progress.
+        failureReason:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: Required when `status=FAILED`.
+          example: Transcoder failed to generate the final MP4
+
     LiveClassSummaryResponse:
       type: object
       required:
@@ -1054,6 +1253,35 @@ components:
           $ref: '#/components/schemas/LiveClassStatus'
         recordingStatus:
           $ref: '#/components/schemas/LiveClassRecordingStatus'
+        recordingProcessingStartedAt:
+          type: string
+          format: date-time
+          nullable: true
+        recordingEstimatedAvailableAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Absolute timestamp for when the recording is expected to become available, when provided by Jitsi/Jibri.
+        recordingAvailabilityEtaSeconds:
+          type: integer
+          format: int64
+          nullable: true
+          description: Countdown-friendly relative ETA in seconds, derived server-side from `recordingEstimatedAvailableAt`.
+          example: 390
+        recordingProgressPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          nullable: true
+          example: 35
+        recordingStatusMessage:
+          type: string
+          nullable: true
+          example: Jibri upload complete. Transcoding in progress.
+        recordingFailureReason:
+          type: string
+          nullable: true
+          example: Transcoder failed to generate the final MP4
         scheduledStartAt:
           type: string
           format: date-time
@@ -1273,6 +1501,122 @@ components:
           type: boolean
           example: false
 
+    PresignedUploadUrlResponse:
+      type: object
+      required:
+        - url
+        - headers
+        - expiresInSeconds
+        - expiresAt
+      properties:
+        url:
+          type: string
+          format: uri
+          example: https://example.r2.cloudflarestorage.com/lms/object?signature=abc
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            Content-Type: video/mp4
+        expiresInSeconds:
+          type: integer
+          format: int64
+          example: 900
+        expiresAt:
+          type: string
+          format: date-time
+          example: '2026-04-08T11:15:00Z'
+
+    RecordingUploadInitResponse:
+      type: object
+      required:
+        - sessionId
+        - roomName
+        - bucketName
+        - objectKey
+        - mimeType
+        - visibleToStudents
+        - upload
+        - statusCallbackPath
+        - finalizeCallbackPath
+        - sharedSecretHeaderName
+      properties:
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+        roomName:
+          type: string
+          example: lms-12-45-a8f3b7c1
+        bucketName:
+          type: string
+          example: lms
+        objectKey:
+          type: string
+          example: institutes/12/courses/7/batches/45/sessions/101/recordings/physics-revision.mp4
+        mimeType:
+          type: string
+          example: video/mp4
+        visibleToStudents:
+          type: boolean
+          example: true
+        upload:
+          $ref: '#/components/schemas/PresignedUploadUrlResponse'
+        statusCallbackPath:
+          type: string
+          example: /api/v1/internal/jitsi/recordings/status
+        finalizeCallbackPath:
+          type: string
+          example: /api/v1/internal/jitsi/recordings/finalized
+        sharedSecretHeaderName:
+          type: string
+          example: X-Internal-Secret
+
+    RecordingStatusUpdateResponse:
+      type: object
+      required:
+        - sessionId
+        - roomName
+        - status
+      properties:
+        sessionId:
+          type: integer
+          format: int64
+          example: 101
+        roomName:
+          type: string
+          example: lms-12-45-a8f3b7c1
+        status:
+          $ref: '#/components/schemas/LiveClassRecordingStatus'
+        processingStartedAt:
+          type: string
+          format: date-time
+          nullable: true
+        estimatedAvailableAt:
+          type: string
+          format: date-time
+          nullable: true
+        availabilityEtaSeconds:
+          type: integer
+          format: int64
+          nullable: true
+          example: 390
+        recordingProgressPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          nullable: true
+          example: 35
+        statusMessage:
+          type: string
+          nullable: true
+          example: Jibri upload complete. Transcoding in progress.
+        failureReason:
+          type: string
+          nullable: true
+          example: Transcoder failed to generate the final MP4
+
     SessionActionData:
       type: object
       required:
@@ -1379,6 +1723,38 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RecordingResponse'
+
+    RecordingUploadInitApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Recording upload initialized successfully
+        data:
+          $ref: '#/components/schemas/RecordingUploadInitResponse'
+
+    RecordingStatusUpdateApiResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Recording status updated successfully
+        data:
+          $ref: '#/components/schemas/RecordingStatusUpdateResponse'
 
     PlaybackUrlApiResponse:
       type: object
