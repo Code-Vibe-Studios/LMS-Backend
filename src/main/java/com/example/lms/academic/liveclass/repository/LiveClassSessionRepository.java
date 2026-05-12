@@ -19,6 +19,14 @@ public interface LiveClassSessionRepository extends JpaRepository<LiveClassSessi
     @EntityGraph(attributePaths = {"institute", "course", "batch", "hostTeacher", "createdByAdmin"})
     Optional<LiveClassSession> findByRoomName(String roomName);
 
+    @EntityGraph(attributePaths = {"institute", "course", "batch", "hostTeacher", "createdByAdmin"})
+    @Query("""
+            select s
+            from LiveClassSession s
+            where s.id = :id
+            """)
+    Optional<LiveClassSession> findDetailedById(@Param("id") Long id);
+
     @Query("""
             select distinct s
             from LiveClassSession s

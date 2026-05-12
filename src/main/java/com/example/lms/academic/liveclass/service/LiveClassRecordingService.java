@@ -2,6 +2,7 @@ package com.example.lms.academic.liveclass.service;
 
 import com.example.lms.academic.liveclass.dto.PlaybackUrlResponse;
 import com.example.lms.academic.liveclass.dto.RecordingFinalizedRequest;
+import com.example.lms.academic.liveclass.dto.RecordingDebugResponse;
 import com.example.lms.academic.liveclass.dto.RecordingResponse;
 import com.example.lms.academic.liveclass.dto.RecordingStatusUpdateRequest;
 import com.example.lms.academic.liveclass.dto.RecordingStatusUpdateResponse;
@@ -28,4 +29,6 @@ public interface LiveClassRecordingService {
     List<RecordingResponse> listStudentRecordings(AuthenticatedUser currentUser, Long batchId, Long courseId);
 
     RecordingResponse getSessionRecording(Long instituteId, Long sessionId);
+
+    RecordingDebugResponse getRecordingDebug(String sessionId);
 }

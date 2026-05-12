@@ -3,6 +3,7 @@ package com.example.lms.academic.liveclass.service;
 import com.example.lms.academic.liveclass.config.JitsiProperties;
 import com.example.lms.academic.liveclass.dto.JitsiJoinPayloadResponse;
 import com.example.lms.academic.liveclass.entity.LiveClassSession;
+import com.example.lms.config.FrontendProperties;
 import com.example.lms.user.entity.User;
 import io.jsonwebtoken.Jwts;
 import java.security.KeyFactory;
@@ -25,6 +26,7 @@ import org.springframework.util.StringUtils;
 public class JitsiMeetingServiceImpl implements JitsiMeetingService {
 
     private final JitsiProperties jitsiProperties;
+    private final FrontendProperties frontendProperties;
     private final JitsiRecordingSupportService jitsiRecordingSupportService;
 
     @Override
@@ -89,10 +91,22 @@ public class JitsiMeetingServiceImpl implements JitsiMeetingService {
         boolean recordingEnabled = session.isAutoRecordEnabled()
                 && jitsiRecordingSupportService.isManagedRecordingSupported(session.getJitsiDomain());
         Map<String, Object> configOverrides = new LinkedHashMap<>();
-        configOverrides.put("fileRecordingsEnabled", recordingEnabled && jitsiProperties.getFeatures().isFileRecordingsEnabled());
-        configOverrides.put("fileRecordingsServiceEnabled", recordingEnabled && jitsiProperties.getFeatures().isFileRecordingsServiceEnabled());
+        String returnUrl = buildReturnUrl(session, moderator);
+        configOverrides.put(
+                "fileRecordingsEnabled",
+                recordingEnabled && jitsiProperties.getFeatures().isFileRecordingsEnabled());
+        configOverrides.put(
+                "fileRecordingsServiceEnabled",
+                recordingEnabled && jitsiProperties.getFeatures().isFileRecordingsServiceEnabled());
         configOverrides.put("localRecording", Map.of("disable", jitsiProperties.getFeatures().isLocalRecordingDisable()));
         configOverrides.put("recordings", Map.of("showRecordingLink", jitsiProperties.getFeatures().isShowRecordingLink()));
+        configOverrides.put("returnUrl", returnUrl);
+        configOverrides.put("closeUrl", returnUrl);
+        configOverrides.put("recordingControl", Map.of(
+                "autoRecordingEnabled", session.isAutoRecordEnabled(),
+                "recordingStatus", session.getRecordingStatus().name(),
+                "serverSideTriggerSupported", false
+        ));
 
         return new JitsiJoinPayloadResponse(
                 session.getId(),
@@ -106,8 +120,19 @@ public class JitsiMeetingServiceImpl implements JitsiMeetingService {
                 moderator,
                 canJoin,
                 recordingEnabled,
+                session.isAutoRecordEnabled(),
+                session.getRecordingStatus(),
+                false,
+                returnUrl,
                 configOverrides
         );
+    }
+
+    private String buildReturnUrl(LiveClassSession session, boolean moderator) {
+        String baseUrl = frontendProperties.getBaseUrl();
+        String normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        String rolePath = moderator ? "/teacher/live-classes/" : "/student/live-classes/";
+        return normalizedBaseUrl + rolePath + session.getId();
     }
 
     private PrivateKey parsePrivateKey(String rawPrivateKey) {

@@ -5,6 +5,7 @@ import com.example.lms.academic.liveclass.dto.EndLiveClassRequest;
 import com.example.lms.academic.liveclass.dto.JitsiJoinPayloadResponse;
 import com.example.lms.academic.liveclass.dto.LiveClassDetailResponse;
 import com.example.lms.academic.liveclass.dto.LiveClassSummaryResponse;
+import com.example.lms.academic.liveclass.dto.RecordingEventRequest;
 import com.example.lms.academic.liveclass.enums.LiveClassStatus;
 import com.example.lms.security.service.AuthenticatedUser;
 import java.util.List;
@@ -40,6 +41,11 @@ public interface LiveClassSessionService {
     LiveClassDetailResponse startSession(AuthenticatedUser currentUser, Long sessionId);
 
     LiveClassDetailResponse endSession(AuthenticatedUser currentUser, Long sessionId, EndLiveClassRequest request);
+
+    LiveClassDetailResponse recordTeacherRecordingEvent(
+            AuthenticatedUser currentUser,
+            Long sessionId,
+            RecordingEventRequest request);
 
     LiveClassDetailResponse cancelSession(AuthenticatedUser currentUser, Long sessionId);
 

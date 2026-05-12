@@ -1,5 +1,6 @@
 package com.example.lms.academic.liveclass.dto;
 
+import com.example.lms.academic.liveclass.enums.LiveClassRecordingStatus;
 import java.util.Map;
 
 public record JitsiJoinPayloadResponse(
@@ -14,6 +15,10 @@ public record JitsiJoinPayloadResponse(
         boolean canStart,
         boolean canJoin,
         boolean recordingEnabled,
+        boolean autoRecordingEnabled,
+        LiveClassRecordingStatus recordingStatus,
+        boolean serverSideRecordingTriggerSupported,
+        String returnUrl,
         Map<String, Object> configOverrides
 ) {
 }

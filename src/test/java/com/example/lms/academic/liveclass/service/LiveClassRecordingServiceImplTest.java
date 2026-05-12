@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import com.example.lms.academic.batch.entity.Batch;
+import com.example.lms.academic.batch.repository.BatchStudentRepository;
 import com.example.lms.academic.course.entity.Course;
 import com.example.lms.academic.liveclass.dto.RecordingFinalizedRequest;
 import com.example.lms.academic.liveclass.dto.RecordingResponse;
@@ -25,6 +26,7 @@ import com.example.lms.common.enums.Status;
 import com.example.lms.institute.entity.Institute;
 import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
+import com.example.lms.storage.enums.StorageProviderType;
 import com.example.lms.storage.service.StorageService;
 import com.example.lms.user.entity.User;
 import java.time.Instant;
@@ -45,6 +47,9 @@ class LiveClassRecordingServiceImplTest {
 
     @Mock
     private LiveClassSessionRepository liveClassSessionRepository;
+
+    @Mock
+    private BatchStudentRepository batchStudentRepository;
 
     @Mock
     private LiveClassAuthorizationService authorizationService;
@@ -95,7 +100,8 @@ class LiveClassRecordingServiceImplTest {
         assertThat(response.objectKey()).isEqualTo("institutes/1/courses/10/batches/20/sessions/99/recordings/physics-revision.mp4");
         assertThat(response.upload().url()).isEqualTo("https://upload.example.com/recording");
         assertThat(response.statusCallbackPath()).isEqualTo("/api/v1/internal/jitsi/recordings/status");
-        assertThat(response.finalizeCallbackPath()).isEqualTo("/api/v1/internal/jitsi/recordings/finalized");
+        assertThat(response.finalizeCallbackPath()).isEqualTo("/api/v1/internal/jitsi/recordings/finalize");
+        assertThat(response.apiKeyHeaderName()).isEqualTo("X-INTERNAL-API-KEY");
         assertThat(session.getRecordingStatus()).isEqualTo(LiveClassRecordingStatus.PROCESSING);
         assertThat(session.getRecordingProgressPercent()).isZero();
         assertThat(session.getRecordingStatusMessage()).isEqualTo("Recording upload initialized successfully.");
@@ -141,17 +147,16 @@ class LiveClassRecordingServiceImplTest {
         session.setRecordingStatusMessage("Transcoding in progress.");
         LiveClassRecording recording = LiveClassRecording.builder().session(session).build();
         RecordingFinalizedRequest request = new RecordingFinalizedRequest(
-                session.getId(),
+                "jibri-session-99",
                 session.getRoomName(),
+                null,
                 "institutes/1/courses/10/batches/20/sessions/99/recordings/physics-revision.mp4",
-                "physics-revision.mp4",
-                "video/mp4",
+                "institutes/1/courses/10/batches/20/sessions/99/recordings/metadata.json",
+                StorageProviderType.CLOUDFLARE_R2,
                 734003200L,
                 3540L,
-                "sha256:abc123",
                 Instant.parse("2026-04-23T12:00:05Z"),
-                Instant.parse("2026-04-23T13:00:12Z"),
-                true
+                Instant.parse("2026-04-23T13:00:12Z")
         );
 
         when(liveClassSessionRepository.findByRoomName(session.getRoomName())).thenReturn(Optional.of(session));
@@ -162,7 +167,14 @@ class LiveClassRecordingServiceImplTest {
                 "video/mp4",
                 Instant.parse("2026-04-23T13:01:00Z")
         ));
+        when(storageService.headObject(request.metadataObjectKey())).thenReturn(new StorageObjectMetadata(
+                "etag-metadata",
+                1024L,
+                "application/json",
+                Instant.parse("2026-04-23T13:01:00Z")
+        ));
         when(storageService.getBucketName()).thenReturn("lms");
+        when(liveClassRecordingRepository.findByExternalSessionId(request.sessionId())).thenReturn(Optional.empty());
         when(liveClassRecordingRepository.findBySessionIdAndInstituteId(session.getId(), session.getInstitute().getId()))
                 .thenReturn(Optional.of(recording));
         when(liveClassRecordingRepository.save(any(LiveClassRecording.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -175,13 +187,13 @@ class LiveClassRecordingServiceImplTest {
                 session.getCourse().getTitle(),
                 session.getBatch().getId(),
                 session.getBatch().getName(),
-                request.fileName(),
+                "physics-revision.mp4",
                 "video/mp4",
                 734003200L,
                 3540L,
-                request.checksum(),
-                request.recordingStartedAt(),
-                request.recordingEndedAt(),
+                "etag-1",
+                request.startedAt(),
+                request.endedAt(),
                 LiveClassRecordingStatus.AVAILABLE,
                 true,
                 Instant.parse("2026-04-23T13:01:05Z")

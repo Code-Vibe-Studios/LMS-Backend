@@ -30,11 +30,13 @@ jitsi:
     local-recording-disable: true
     show-recording-link: false
 
-internal:
-  jitsi:
-    shared-secret: test-live-class-secret
+lms:
+  internal:
+    recording-api-key: test-live-class-secret
 
 app:
+  frontend:
+    base-url: https://lms.test.example.com
   cors:
     allowed-origins:
       - http://localhost:3000

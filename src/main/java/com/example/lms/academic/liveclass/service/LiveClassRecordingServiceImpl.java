@@ -1,6 +1,8 @@
 package com.example.lms.academic.liveclass.service;
 
+import com.example.lms.academic.batch.repository.BatchStudentRepository;
 import com.example.lms.academic.liveclass.dto.PlaybackUrlResponse;
+import com.example.lms.academic.liveclass.dto.RecordingDebugResponse;
 import com.example.lms.academic.liveclass.dto.RecordingFinalizedRequest;
 import com.example.lms.academic.liveclass.dto.RecordingResponse;
 import com.example.lms.academic.liveclass.dto.RecordingStatusUpdateRequest;
@@ -15,14 +17,16 @@ import com.example.lms.academic.liveclass.mapper.LiveClassMapper;
 import com.example.lms.academic.liveclass.repository.LiveClassRecordingRepository;
 import com.example.lms.academic.liveclass.repository.LiveClassSessionRepository;
 import com.example.lms.common.exception.BusinessRuleException;
+import com.example.lms.common.exception.ConflictException;
 import com.example.lms.common.exception.ResourceNotFoundException;
 import com.example.lms.security.service.AuthenticatedUser;
+import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
-import com.example.lms.storage.enums.StorageProviderType;
 import com.example.lms.storage.service.StorageService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -36,13 +40,12 @@ import org.springframework.util.StringUtils;
 public class LiveClassRecordingServiceImpl implements LiveClassRecordingService {
 
     private static final String STATUS_CALLBACK_PATH = "/api/v1/internal/jitsi/recordings/status";
-    private static final String FINALIZE_CALLBACK_PATH = "/api/v1/internal/jitsi/recordings/finalized";
-    private static final String DEFAULT_PROCESSING_MESSAGE = "Recording is being processed for secure playback.";
-    private static final String AVAILABLE_MESSAGE = "Recording is available for playback.";
-    private static final String DISABLED_MESSAGE = "Recording is disabled for this session.";
+    private static final String FINALIZE_CALLBACK_PATH = "/api/v1/internal/jitsi/recordings/finalize";
+    private static final String DEFAULT_RECORDING_MIME_TYPE = "video/mp4";
 
     private final LiveClassRecordingRepository liveClassRecordingRepository;
     private final LiveClassSessionRepository liveClassSessionRepository;
+    private final BatchStudentRepository batchStudentRepository;
     private final LiveClassAuthorizationService authorizationService;
     private final LiveClassMapper liveClassMapper;
     private final StorageService storageService;
@@ -50,76 +53,63 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
 
     @Override
     public void markRecordingProcessing(LiveClassSession session) {
-        if (!session.isAutoRecordEnabled()) {
+        LiveClassRecordingStatus previousStatus = session.getRecordingStatus();
+        if (previousStatus == LiveClassRecordingStatus.AVAILABLE || previousStatus == LiveClassRecordingStatus.FAILED) {
+            session.setRecordingStatus(previousStatus);
+        } else if (previousStatus == LiveClassRecordingStatus.RECORDING || previousStatus == LiveClassRecordingStatus.PROCESSING) {
+            session.setRecordingStatus(LiveClassRecordingStatus.PROCESSING);
+            session.setRecordingProcessingStartedAt(Instant.now());
+            session.setRecordingProgressPercent(0);
+            session.setRecordingStatusMessage("Recording is being processed.");
+            session.setRecordingFailureReason(null);
+        } else if (session.isAutoRecordEnabled()) {
             session.setRecordingStatus(LiveClassRecordingStatus.NOT_STARTED);
-            clearProcessingMetadata(session);
-            session.setRecordingStatusMessage(DISABLED_MESSAGE);
-            liveClassSessionRepository.save(session);
-            log.info("Recording disabled for sessionId={} status={}", session.getId(), session.getRecordingStatus());
-            return;
+            session.setRecordingStatusMessage("Auto recording was requested, but no Jibri recording start signal was received.");
+            session.setRecordingFailureReason(null);
+        } else {
+            session.setRecordingStatus(LiveClassRecordingStatus.NOT_STARTED);
+            session.setRecordingStatusMessage(null);
+            session.setRecordingFailureReason(null);
         }
-
-        if (!jitsiRecordingSupportService.isManagedRecordingSupported(session.getJitsiDomain())) {
-            session.setRecordingStatus(LiveClassRecordingStatus.FAILED);
-            session.setRecordingFailureReason(jitsiRecordingSupportService.getUnsupportedRecordingReason(session.getJitsiDomain()));
-            session.setRecordingStatusMessage(session.getRecordingFailureReason());
-            session.setRecordingEstimatedAvailableAt(null);
-            session.setRecordingProgressPercent(null);
-            if (session.getRecordingProcessingStartedAt() == null) {
-                session.setRecordingProcessingStartedAt(Instant.now());
-            }
-            liveClassSessionRepository.save(session);
-            log.warn(
-                    "Recording failed immediately for sessionId={} because managed recording is unsupported for domain={}",
-                    session.getId(),
-                    session.getJitsiDomain()
-            );
-            return;
-        }
-
-        applyProcessingUpdate(
-                session,
-                session.getRecordingProcessingStartedAt() == null ? Instant.now() : session.getRecordingProcessingStartedAt(),
-                session.getRecordingEstimatedAvailableAt(),
-                session.getRecordingProgressPercent() == null ? 0 : session.getRecordingProgressPercent(),
-                DEFAULT_PROCESSING_MESSAGE
-        );
         liveClassSessionRepository.save(session);
-        log.info("Marked live class recording processing sessionId={} status={}", session.getId(), session.getRecordingStatus());
+        log.info(
+                "Recording status transition on class end sessionId={} roomName={} previousStatus={} newStatus={} autoRecordingEnabled={}",
+                session.getId(),
+                session.getRoomName(),
+                previousStatus,
+                session.getRecordingStatus(),
+                session.isAutoRecordEnabled());
     }
 
     @Override
     public RecordingUploadInitResponse prepareRecordingUpload(RecordingUploadInitRequest request) {
-        LiveClassSession session = resolveManagedRecordingSession(request.sessionId(), request.roomName());
-        ensureUploadEligible(session);
+        LiveClassSession session = resolveInternalSession(request.sessionId(), request.roomName());
+        ensureManagedRecordingSupported(session);
 
-        boolean visibleToStudents = request.visibleToStudents() == null || request.visibleToStudents();
+        String fileName = request.fileName().trim();
         String mimeType = request.mimeType().trim();
         String objectKey = storageService.buildSessionRecordingObjectKey(
                 session.getInstitute().getId(),
                 session.getCourse().getId(),
                 session.getBatch().getId(),
                 session.getId(),
-                request.fileName().trim()
-        );
-        var upload = storageService.generatePresignedUploadUrl(objectKey, mimeType);
+                fileName);
+        PresignedUploadUrlResponse upload = storageService.generatePresignedUploadUrl(objectKey, mimeType);
 
-        applyProcessingUpdate(
-                session,
-                session.getRecordingProcessingStartedAt() == null ? Instant.now() : session.getRecordingProcessingStartedAt(),
-                session.getRecordingEstimatedAvailableAt(),
-                session.getRecordingProgressPercent() == null ? 0 : session.getRecordingProgressPercent(),
-                "Recording upload initialized successfully."
-        );
+        session.setRecordingStatus(LiveClassRecordingStatus.PROCESSING);
+        session.setRecordingProcessingStartedAt(Instant.now());
+        session.setRecordingEstimatedAvailableAt(null);
+        session.setRecordingProgressPercent(0);
+        session.setRecordingStatusMessage("Recording upload initialized successfully.");
+        session.setRecordingFailureReason(null);
         liveClassSessionRepository.save(session);
-
         log.info(
-                "Prepared recording upload sessionId={} roomName={} objectKey={} visibleToStudents={}",
+                "Prepared Jibri upload target sessionId={} roomName={} objectKey={} autoRecordingEnabled={} recordingStatus={}",
                 session.getId(),
                 session.getRoomName(),
                 objectKey,
-                visibleToStudents
-        );
+                session.isAutoRecordEnabled(),
+                session.getRecordingStatus());
 
         return new RecordingUploadInitResponse(
                 session.getId(),
@@ -127,92 +117,109 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
                 storageService.getBucketName(),
                 objectKey,
                 mimeType,
-                visibleToStudents,
+                request.visibleToStudents() == null || request.visibleToStudents(),
                 upload,
                 STATUS_CALLBACK_PATH,
                 FINALIZE_CALLBACK_PATH,
-                InternalJitsiRequestValidator.SHARED_SECRET_HEADER
-        );
+                InternalJitsiRequestValidator.API_KEY_HEADER);
     }
 
     @Override
     public RecordingStatusUpdateResponse updateRecordingStatus(RecordingStatusUpdateRequest request) {
-        LiveClassSession session = resolveManagedRecordingSession(request.sessionId(), request.roomName());
+        LiveClassSession session = resolveInternalSession(request.sessionId(), request.roomName());
+        ensureManagedRecordingSupported(session);
 
-        if (request.status() == LiveClassRecordingStatus.PROCESSING) {
-            applyProcessingUpdate(
-                    session,
-                    request.processingStartedAt() != null ? request.processingStartedAt()
-                            : (session.getRecordingProcessingStartedAt() != null ? session.getRecordingProcessingStartedAt() : Instant.now()),
-                    request.estimatedAvailableAt(),
-                    request.recordingProgressPercent(),
-                    normalizeStatusMessage(request.statusMessage(), DEFAULT_PROCESSING_MESSAGE)
-            );
-        } else {
-            session.setRecordingStatus(LiveClassRecordingStatus.FAILED);
-            session.setRecordingProcessingStartedAt(
-                    request.processingStartedAt() != null ? request.processingStartedAt()
-                            : (session.getRecordingProcessingStartedAt() != null ? session.getRecordingProcessingStartedAt() : Instant.now()));
-            session.setRecordingEstimatedAvailableAt(null);
-            session.setRecordingProgressPercent(request.recordingProgressPercent());
-            session.setRecordingStatusMessage(normalizeStatusMessage(request.statusMessage(), request.failureReason().trim()));
-            session.setRecordingFailureReason(request.failureReason().trim());
-        }
-
+        session.setRecordingStatus(request.status());
+        session.setRecordingProcessingStartedAt(request.processingStartedAt());
+        session.setRecordingEstimatedAvailableAt(request.estimatedAvailableAt());
+        session.setRecordingProgressPercent(request.recordingProgressPercent());
+        session.setRecordingStatusMessage(normalizeOptionalText(request.statusMessage()));
+        session.setRecordingFailureReason(
+                request.status() == LiveClassRecordingStatus.FAILED
+                        ? normalizeOptionalText(request.failureReason())
+                        : null);
         liveClassSessionRepository.save(session);
         log.info(
-                "Updated recording status sessionId={} roomName={} status={} eta={} progress={}",
+                "Recording status callback sessionId={} roomName={} status={} progress={} message={} failureReason={}",
                 session.getId(),
                 session.getRoomName(),
                 session.getRecordingStatus(),
-                session.getRecordingEstimatedAvailableAt(),
-                session.getRecordingProgressPercent()
-        );
-        return toStatusUpdateResponse(session);
+                session.getRecordingProgressPercent(),
+                session.getRecordingStatusMessage(),
+                session.getRecordingFailureReason());
+
+        return toRecordingStatusUpdateResponse(session);
     }
 
     @Override
     public RecordingResponse finalizeRecording(RecordingFinalizedRequest request) {
-        LiveClassSession session = resolveManagedRecordingSession(request.sessionId(), request.roomName());
+        log.info(
+                "Received internal recording finalize callback externalSessionId={} roomName={} objectKey={} metadataObjectKey={} storageProvider={}",
+                request.sessionId(),
+                request.roomName(),
+                request.objectKey(),
+                request.metadataObjectKey(),
+                request.storageProvider());
+        LiveClassSession session = resolveFinalizedSession(request);
+        ensureManagedRecordingSupported(session);
 
-        StorageObjectMetadata metadata = storageService.headObject(request.objectKey());
-        Long sizeBytes = metadata.contentLength() != null ? metadata.contentLength() : request.sizeBytes();
-        String mimeType = StringUtils.hasText(metadata.contentType()) ? metadata.contentType() : request.mimeType();
+        if (!StringUtils.hasText(request.objectKey())) {
+            return markRecordingFinalizeFailed(session, request, "Recording object key is required");
+        }
 
-        LiveClassRecording recording = liveClassRecordingRepository.findBySessionIdAndInstituteId(
-                        session.getId(),
-                        session.getInstitute().getId())
-                .orElseGet(() -> LiveClassRecording.builder()
-                        .session(session)
-                        .build());
+        String objectKey = request.objectKey().trim();
+        StorageObjectMetadata metadata;
+        try {
+            metadata = storageService.headObject(objectKey);
+        } catch (ResourceNotFoundException exception) {
+            return markRecordingFinalizeFailed(session, request, exception.getMessage());
+        }
+        log.info(
+                "Validated R2 recording object objectKey={} sizeBytes={} contentType={} eTag={}",
+                objectKey,
+                metadata.contentLength(),
+                metadata.contentType(),
+                metadata.eTag());
+        validateMetadataObjectIfPresent(request.metadataObjectKey());
 
-        recording.setStorageProvider(StorageProviderType.R2);
+        Long sizeBytes = metadata.contentLength() != null ? metadata.contentLength() : request.fileSizeBytes();
+        String mimeType = StringUtils.hasText(metadata.contentType()) ? metadata.contentType() : DEFAULT_RECORDING_MIME_TYPE;
+        LiveClassRecording recording = resolveRecordingForUpdate(session, request.sessionId(), objectKey);
+
+        applySessionMapping(recording, session);
+        recording.setExternalSessionId(request.sessionId().trim());
+        recording.setRoomName(session.getRoomName());
+        recording.setStorageProvider(request.storageProvider());
         recording.setBucketName(storageService.getBucketName());
-        recording.setObjectKey(request.objectKey());
-        recording.setOriginalFileName(request.fileName().trim());
+        recording.setObjectKey(objectKey);
+        recording.setMetadataObjectKey(normalizeOptionalText(request.metadataObjectKey()));
+        recording.setRecordingUrl(normalizeOptionalText(request.recordingUrl()));
+        recording.setOriginalFileName(deriveFileName(objectKey, request.recordingUrl()));
         recording.setMimeType(mimeType);
         recording.setSizeBytes(sizeBytes);
         recording.setDurationSeconds(request.durationSeconds());
-        recording.setChecksum(request.checksum());
-        recording.setRecordingStartedAt(request.recordingStartedAt());
-        recording.setRecordingEndedAt(request.recordingEndedAt());
+        recording.setChecksum(metadata.eTag());
+        recording.setRecordingStartedAt(request.startedAt());
+        recording.setRecordingEndedAt(request.endedAt());
+        recording.setAvailableAt(Instant.now());
         recording.setProcessingStatus(LiveClassRecordingStatus.AVAILABLE);
-        recording.setVisibleToStudents(request.visibleToStudents() == null || request.visibleToStudents());
+        recording.setFailureReason(null);
+        recording.setVisibleToStudents(true);
 
         LiveClassRecording savedRecording = liveClassRecordingRepository.save(recording);
         session.setRecordingStatus(LiveClassRecordingStatus.AVAILABLE);
-        if (session.getRecordingProcessingStartedAt() == null) {
-            session.setRecordingProcessingStartedAt(Instant.now());
-        }
         session.setRecordingEstimatedAvailableAt(null);
         session.setRecordingProgressPercent(100);
-        session.setRecordingStatusMessage(AVAILABLE_MESSAGE);
+        session.setRecordingStatusMessage("Recording is available for playback.");
         session.setRecordingFailureReason(null);
-        if (session.getActualStartAt() == null && request.recordingStartedAt() != null) {
-            session.setActualStartAt(request.recordingStartedAt());
+        if (session.getRecordingProcessingStartedAt() == null) {
+            session.setRecordingProcessingStartedAt(request.startedAt());
+        }
+        if (session.getActualStartAt() == null && request.startedAt() != null) {
+            session.setActualStartAt(request.startedAt());
         }
         if (session.getActualEndAt() == null) {
-            session.setActualEndAt(request.recordingEndedAt() != null ? request.recordingEndedAt() : Instant.now());
+            session.setActualEndAt(request.endedAt() != null ? request.endedAt() : Instant.now());
         }
         if (session.getStatus() != LiveClassStatus.CANCELLED) {
             session.setStatus(LiveClassStatus.COMPLETED);
@@ -220,12 +227,21 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
         liveClassSessionRepository.save(session);
 
         log.info(
-                "Finalized live class recording sessionId={} roomName={} objectKey={} sizeBytes={} mimeType={}",
+                "Recording saved as AVAILABLE recordingId={} externalSessionId={} liveClassId={} instituteId={} courseId={} batchId={} teacherId={} roomName={} objectKey={} metadataObjectKey={} storageProvider={} sizeBytes={} mimeType={} visibleToStudents={}",
+                savedRecording.getId(),
+                savedRecording.getExternalSessionId(),
                 session.getId(),
-                session.getRoomName(),
+                savedRecording.getInstituteId(),
+                savedRecording.getCourseId(),
+                savedRecording.getBatchId(),
+                savedRecording.getTeacherId(),
+                savedRecording.getRoomName(),
                 savedRecording.getObjectKey(),
+                savedRecording.getMetadataObjectKey(),
+                savedRecording.getStorageProvider(),
                 savedRecording.getSizeBytes(),
-                savedRecording.getMimeType());
+                savedRecording.getMimeType(),
+                savedRecording.isVisibleToStudents());
         return liveClassMapper.toRecordingResponse(savedRecording);
     }
 
@@ -233,10 +249,14 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
     @Transactional(readOnly = true)
     public RecordingResponse getAuthorizedRecording(AuthenticatedUser currentUser, Long recordingId) {
         authorizationService.requireStudent(currentUser);
+        List<Long> assignedBatchIds = getAssignedBatchIds(currentUser);
+        if (assignedBatchIds.isEmpty()) {
+            throw new ResourceNotFoundException("Recording not found");
+        }
         LiveClassRecording recording = liveClassRecordingRepository.findVisibleToStudentById(
                         recordingId,
                         currentUser.instituteId(),
-                        currentUser.id(),
+                        assignedBatchIds,
                         LiveClassRecordingStatus.AVAILABLE)
                 .orElseThrow(() -> new ResourceNotFoundException("Recording not found"));
         return liveClassMapper.toRecordingResponse(recording);
@@ -246,10 +266,14 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
     @Transactional(readOnly = true)
     public PlaybackUrlResponse generatePlaybackUrl(AuthenticatedUser currentUser, Long recordingId) {
         authorizationService.requireStudent(currentUser);
+        List<Long> assignedBatchIds = getAssignedBatchIds(currentUser);
+        if (assignedBatchIds.isEmpty()) {
+            throw new ResourceNotFoundException("Recording not found");
+        }
         LiveClassRecording recording = liveClassRecordingRepository.findVisibleToStudentById(
                         recordingId,
                         currentUser.instituteId(),
-                        currentUser.id(),
+                        assignedBatchIds,
                         LiveClassRecordingStatus.AVAILABLE)
                 .orElseThrow(() -> new ResourceNotFoundException("Recording not found"));
         var presigned = storageService.generatePresignedGetUrl(recording.getObjectKey(), recording.getOriginalFileName(), 600);
@@ -266,15 +290,34 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
         if (courseId != null) {
             authorizationService.getCourse(currentUser.instituteId(), courseId);
         }
-        return liveClassRecordingRepository.findVisibleToStudent(
+        List<Long> assignedBatchIds = getAssignedBatchIds(currentUser);
+        if (assignedBatchIds.isEmpty()) {
+            log.info(
+                    "Student recording list studentId={} instituteId={} assignedBatchIds=[] batchId={} courseId={} count=0",
+                    currentUser.id(),
+                    currentUser.instituteId(),
+                    batchId,
+                    courseId);
+            return List.of();
+        }
+        List<RecordingResponse> recordings = liveClassRecordingRepository.findVisibleToStudent(
                         currentUser.instituteId(),
-                        currentUser.id(),
+                        assignedBatchIds,
                         LiveClassRecordingStatus.AVAILABLE,
                         batchId,
                         courseId)
                 .stream()
                 .map(liveClassMapper::toRecordingResponse)
                 .toList();
+        log.info(
+                "Student recording list studentId={} instituteId={} assignedBatchIds={} batchId={} courseId={} count={}",
+                currentUser.id(),
+                currentUser.instituteId(),
+                assignedBatchIds,
+                batchId,
+                courseId,
+                recordings.size());
+        return recordings;
     }
 
     @Override
@@ -285,78 +328,228 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
                 .orElse(null);
     }
 
-    private LiveClassSession resolveManagedRecordingSession(Long sessionId, String roomName) {
+    @Override
+    @Transactional(readOnly = true)
+    public RecordingDebugResponse getRecordingDebug(String sessionId) {
+        LiveClassRecording recording = liveClassRecordingRepository.findByExternalSessionId(sessionId)
+                .or(() -> parseLong(sessionId).flatMap(liveClassRecordingRepository::findByLiveClassId))
+                .orElseThrow(() -> new ResourceNotFoundException("Recording not found"));
+        return new RecordingDebugResponse(
+                recording.getExternalSessionId(),
+                recording.getId(),
+                recording.getLiveClassId(),
+                recording.getInstituteId(),
+                recording.getCourseId(),
+                recording.getBatchId(),
+                recording.getTeacherId(),
+                recording.getRoomName(),
+                recording.getProcessingStatus(),
+                recording.isVisibleToStudents(),
+                recording.getObjectKey(),
+                recording.getMetadataObjectKey(),
+                recording.getRecordingUrl(),
+                recording.getAvailableAt(),
+                recording.getCreatedAt(),
+                recording.getUpdatedAt());
+    }
+
+    private LiveClassSession resolveInternalSession(Long sessionId, String roomName) {
         LiveClassSession session = liveClassSessionRepository.findByRoomName(roomName)
                 .orElseThrow(() -> new ResourceNotFoundException("Live class session not found for room"));
         if (!session.getId().equals(sessionId)) {
             throw new ResourceNotFoundException("Live class session not found for recording callback");
         }
-        if (!jitsiRecordingSupportService.isManagedRecordingSupported(session.getJitsiDomain())) {
-            throw new BusinessRuleException(jitsiRecordingSupportService.getUnsupportedRecordingReason(session.getJitsiDomain()));
-        }
         return session;
     }
 
-    private void ensureUploadEligible(LiveClassSession session) {
-        if (!session.isAutoRecordEnabled()) {
-            throw new BusinessRuleException("Automatic recording is disabled for this session");
+    private LiveClassSession resolveFinalizedSession(RecordingFinalizedRequest request) {
+        LiveClassSession session = liveClassSessionRepository.findByRoomName(request.roomName())
+                .or(() -> parseDeterministicLiveClassId(request.roomName())
+                        .flatMap(liveClassSessionRepository::findDetailedById))
+                .orElseThrow(() -> new ResourceNotFoundException("Live class session not found for room"));
+        log.info(
+                "Resolved recording finalize roomName={} to liveClassId={} instituteId={} courseId={} batchId={} teacherId={}",
+                request.roomName(),
+                session.getId(),
+                session.getInstitute().getId(),
+                session.getCourse().getId(),
+                session.getBatch().getId(),
+                session.getHostTeacher().getId());
+        return session;
+    }
+
+    private Optional<Long> parseDeterministicLiveClassId(String roomName) {
+        if (!StringUtils.hasText(roomName)) {
+            return Optional.empty();
         }
-        if (session.getStatus() == LiveClassStatus.SCHEDULED) {
-            throw new BusinessRuleException("Recording upload is not allowed before the live class starts");
+        String normalized = roomName.trim();
+        if (!normalized.startsWith("liveclass-")) {
+            return Optional.empty();
         }
-        if (session.getStatus() == LiveClassStatus.CANCELLED || session.getStatus() == LiveClassStatus.FAILED) {
-            throw new BusinessRuleException("Recording upload is not allowed for this live class");
-        }
-        if (session.getRecordingStatus() == LiveClassRecordingStatus.AVAILABLE) {
-            throw new BusinessRuleException("Recording is already available for this session");
+        try {
+            return Optional.of(Long.parseLong(normalized.substring("liveclass-".length())));
+        } catch (NumberFormatException exception) {
+            return Optional.empty();
         }
     }
 
-    private void applyProcessingUpdate(
+    private Optional<Long> parseLong(String value) {
+        if (!StringUtils.hasText(value)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Long.parseLong(value.trim()));
+        } catch (NumberFormatException exception) {
+            return Optional.empty();
+        }
+    }
+
+    private void ensureManagedRecordingSupported(LiveClassSession session) {
+        if (!jitsiRecordingSupportService.isManagedRecordingSupported(session.getJitsiDomain())) {
+            throw new BusinessRuleException(jitsiRecordingSupportService.getUnsupportedRecordingReason(session.getJitsiDomain()));
+        }
+    }
+
+    private LiveClassRecording resolveRecordingForUpdate(
             LiveClassSession session,
-            Instant processingStartedAt,
-            Instant estimatedAvailableAt,
-            Integer recordingProgressPercent,
-            String statusMessage) {
-        session.setRecordingStatus(LiveClassRecordingStatus.PROCESSING);
-        session.setRecordingProcessingStartedAt(processingStartedAt);
-        session.setRecordingEstimatedAvailableAt(estimatedAvailableAt);
-        session.setRecordingProgressPercent(recordingProgressPercent);
-        session.setRecordingStatusMessage(statusMessage);
-        session.setRecordingFailureReason(null);
+            String externalSessionId,
+            String objectKey) {
+        if (StringUtils.hasText(externalSessionId)) {
+            Optional<LiveClassRecording> existingByExternalSession =
+                    liveClassRecordingRepository.findByExternalSessionId(externalSessionId.trim());
+            if (existingByExternalSession.isPresent()) {
+                LiveClassRecording recording = existingByExternalSession.get();
+                if (!recording.getSession().getId().equals(session.getId())) {
+                    throw new ConflictException("Recording session id already belongs to another live class");
+                }
+                return recording;
+            }
+        }
+
+        if (StringUtils.hasText(objectKey)) {
+            Optional<LiveClassRecording> existingByObjectKey =
+                    liveClassRecordingRepository.findByObjectKey(objectKey.trim());
+            if (existingByObjectKey.isPresent()) {
+                LiveClassRecording recording = existingByObjectKey.get();
+                if (!recording.getSession().getId().equals(session.getId())) {
+                    throw new ConflictException("Recording object key already belongs to another live class");
+                }
+                return recording;
+            }
+        }
+
+        return liveClassRecordingRepository.findBySessionIdAndInstituteId(
+                        session.getId(),
+                        session.getInstitute().getId())
+                .orElseGet(() -> LiveClassRecording.builder()
+                        .session(session)
+                        .build());
     }
 
-    private void clearProcessingMetadata(LiveClassSession session) {
-        session.setRecordingProcessingStartedAt(null);
+    private RecordingResponse markRecordingFinalizeFailed(
+            LiveClassSession session,
+            RecordingFinalizedRequest request,
+            String failureReason) {
+        LiveClassRecording recording = resolveRecordingForUpdate(session, request.sessionId(), request.objectKey());
+        applySessionMapping(recording, session);
+        recording.setExternalSessionId(request.sessionId().trim());
+        recording.setRoomName(session.getRoomName());
+        recording.setStorageProvider(request.storageProvider());
+        recording.setBucketName(storageService.getBucketName());
+        recording.setObjectKey(normalizeOptionalText(request.objectKey()));
+        recording.setMetadataObjectKey(normalizeOptionalText(request.metadataObjectKey()));
+        recording.setRecordingUrl(normalizeOptionalText(request.recordingUrl()));
+        recording.setOriginalFileName(deriveFileName(request.objectKey(), request.recordingUrl()));
+        recording.setMimeType(null);
+        recording.setSizeBytes(request.fileSizeBytes());
+        recording.setDurationSeconds(request.durationSeconds());
+        recording.setChecksum(null);
+        recording.setRecordingStartedAt(request.startedAt());
+        recording.setRecordingEndedAt(request.endedAt());
+        recording.setAvailableAt(null);
+        recording.setProcessingStatus(LiveClassRecordingStatus.FAILED);
+        recording.setFailureReason(failureReason);
+        recording.setVisibleToStudents(false);
+        LiveClassRecording savedRecording = liveClassRecordingRepository.save(recording);
+
+        session.setRecordingStatus(LiveClassRecordingStatus.FAILED);
         session.setRecordingEstimatedAvailableAt(null);
         session.setRecordingProgressPercent(null);
-        session.setRecordingFailureReason(null);
+        session.setRecordingStatusMessage("Recording finalization failed.");
+        session.setRecordingFailureReason(failureReason);
+        liveClassSessionRepository.save(session);
+
+        log.warn(
+                "Failed to finalize live class recording sessionId={} roomName={} externalSessionId={} reason={}",
+                session.getId(),
+                session.getRoomName(),
+                request.sessionId(),
+                failureReason);
+        return liveClassMapper.toRecordingResponse(savedRecording);
     }
 
-    private RecordingStatusUpdateResponse toStatusUpdateResponse(LiveClassSession session) {
+    private void applySessionMapping(LiveClassRecording recording, LiveClassSession session) {
+        recording.setSession(session);
+        recording.setLiveClassId(session.getId());
+        recording.setInstituteId(session.getInstitute().getId());
+        recording.setCourseId(session.getCourse().getId());
+        recording.setBatchId(session.getBatch().getId());
+        recording.setTeacherId(session.getHostTeacher().getId());
+    }
+
+    private List<Long> getAssignedBatchIds(AuthenticatedUser currentUser) {
+        return batchStudentRepository.findAssignedBatchIds(currentUser.id(), currentUser.instituteId());
+    }
+
+    private void validateMetadataObjectIfPresent(String metadataObjectKey) {
+        if (!StringUtils.hasText(metadataObjectKey)) {
+            return;
+        }
+        try {
+            StorageObjectMetadata metadata = storageService.headObject(metadataObjectKey.trim());
+            log.info(
+                    "Validated R2 recording metadata object metadataObjectKey={} sizeBytes={} contentType={}",
+                    metadataObjectKey.trim(),
+                    metadata.contentLength(),
+                    metadata.contentType());
+        } catch (ResourceNotFoundException exception) {
+            log.warn("Recording metadata object not found metadataObjectKey={}", metadataObjectKey);
+        }
+    }
+
+    private RecordingStatusUpdateResponse toRecordingStatusUpdateResponse(LiveClassSession session) {
+        Long etaSeconds = null;
+        if (session.getRecordingEstimatedAvailableAt() != null) {
+            etaSeconds = Math.max(0, Duration.between(Instant.now(), session.getRecordingEstimatedAvailableAt()).getSeconds());
+        }
         return new RecordingStatusUpdateResponse(
                 session.getId(),
                 session.getRoomName(),
                 session.getRecordingStatus(),
                 session.getRecordingProcessingStartedAt(),
                 session.getRecordingEstimatedAvailableAt(),
-                calculateAvailabilityEtaSeconds(session.getRecordingEstimatedAvailableAt()),
+                etaSeconds,
                 session.getRecordingProgressPercent(),
                 session.getRecordingStatusMessage(),
-                session.getRecordingFailureReason()
-        );
+                session.getRecordingFailureReason());
     }
 
-    private Long calculateAvailabilityEtaSeconds(Instant estimatedAvailableAt) {
-        if (estimatedAvailableAt == null) {
-            return null;
+    private String deriveFileName(String objectKey, String recordingUrl) {
+        String source = StringUtils.hasText(objectKey) ? objectKey : recordingUrl;
+        if (!StringUtils.hasText(source)) {
+            return "recording.mp4";
         }
-
-        long etaSeconds = Duration.between(Instant.now(), estimatedAvailableAt).getSeconds();
-        return Math.max(0L, etaSeconds);
+        String normalized = source.trim();
+        int queryIndex = normalized.indexOf('?');
+        if (queryIndex >= 0) {
+            normalized = normalized.substring(0, queryIndex);
+        }
+        int separatorIndex = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
+        String fileName = separatorIndex >= 0 ? normalized.substring(separatorIndex + 1) : normalized;
+        return StringUtils.hasText(fileName) ? fileName : "recording.mp4";
     }
 
-    private String normalizeStatusMessage(String providedMessage, String fallbackMessage) {
-        return StringUtils.hasText(providedMessage) ? providedMessage.trim() : fallbackMessage;
+    private String normalizeOptionalText(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 }

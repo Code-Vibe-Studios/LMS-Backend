@@ -37,11 +37,13 @@ jitsi:
     local-recording-disable: true
     show-recording-link: false
 
-internal:
-  jitsi:
-    shared-secret: ${INTERNAL_JITSI_SHARED_SECRET:change-me-before-production}
+lms:
+  internal:
+    recording-api-key: ${LMS_INTERNAL_RECORDING_API_KEY:change-me-before-production}
 
 app:
+  frontend:
+    base-url: ${APP_FRONTEND_BASE_URL:https://lms.codevibestudios.com}
   cors:
     allowed-origins:
       - ${APP_CORS_ALLOWED_ORIGIN:https://lms.codevibestudios.com}

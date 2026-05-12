@@ -35,9 +35,11 @@ public record RecordingStatusUpdateRequest(
         String failureReason
 ) {
 
-    @AssertTrue(message = "Only PROCESSING or FAILED recording status updates are supported")
+    @AssertTrue(message = "Only RECORDING, PROCESSING, or FAILED recording status updates are supported")
     public boolean isSupportedStatus() {
-        return status == LiveClassRecordingStatus.PROCESSING || status == LiveClassRecordingStatus.FAILED;
+        return status == LiveClassRecordingStatus.RECORDING
+                || status == LiveClassRecordingStatus.PROCESSING
+                || status == LiveClassRecordingStatus.FAILED;
     }
 
     @AssertTrue(message = "Failure reason is required when recording status is FAILED")

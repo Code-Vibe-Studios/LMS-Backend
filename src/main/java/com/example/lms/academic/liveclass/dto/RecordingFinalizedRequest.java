@@ -1,44 +1,45 @@
 package com.example.lms.academic.liveclass.dto;
 
+import com.example.lms.storage.enums.StorageProviderType;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
 public record RecordingFinalizedRequest(
-        @NotNull(message = "Session id is required")
-        Long sessionId,
+        @NotBlank(message = "Session id is required")
+        @Size(max = 255, message = "Session id must be at most 255 characters")
+        String sessionId,
 
         @NotBlank(message = "Room name is required")
         @Size(max = 255, message = "Room name must be at most 255 characters")
         String roomName,
 
-        @NotBlank(message = "Object key is required")
+        @Size(max = 1000, message = "Recording URL must be at most 1000 characters")
+        String recordingUrl,
+
         @Size(max = 1000, message = "Object key must be at most 1000 characters")
         String objectKey,
 
-        @NotBlank(message = "File name is required")
-        @Size(max = 255, message = "File name must be at most 255 characters")
-        String fileName,
+        @Size(max = 1000, message = "Metadata object key must be at most 1000 characters")
+        String metadataObjectKey,
 
-        @NotBlank(message = "Mime type is required")
-        @Size(max = 255, message = "Mime type must be at most 255 characters")
-        String mimeType,
+        @NotNull(message = "Storage provider is required")
+        StorageProviderType storageProvider,
 
-        @NotNull(message = "Size is required")
-        @Positive(message = "Size must be greater than zero")
-        Long sizeBytes,
+        @JsonAlias("sizeBytes")
+        @PositiveOrZero(message = "File size must be zero or greater")
+        Long fileSizeBytes,
 
         @PositiveOrZero(message = "Duration must be zero or greater")
         Long durationSeconds,
 
-        @Size(max = 255, message = "Checksum must be at most 255 characters")
-        String checksum,
+        @JsonAlias("recordingStartedAt")
+        Instant startedAt,
 
-        Instant recordingStartedAt,
-        Instant recordingEndedAt,
-        Boolean visibleToStudents
+        @JsonAlias("recordingEndedAt")
+        Instant endedAt
 ) {
 }

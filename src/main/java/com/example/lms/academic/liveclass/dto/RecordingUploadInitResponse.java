@@ -12,6 +12,6 @@ public record RecordingUploadInitResponse(
         PresignedUploadUrlResponse upload,
         String statusCallbackPath,
         String finalizeCallbackPath,
-        String sharedSecretHeaderName
+        String apiKeyHeaderName
 ) {
 }
