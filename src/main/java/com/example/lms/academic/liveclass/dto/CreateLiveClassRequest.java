@@ -1,5 +1,6 @@
 package com.example.lms.academic.liveclass.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -14,6 +15,7 @@ public record CreateLiveClassRequest(
         Long batchId,
 
         @NotNull(message = "Host teacher id is required")
+        @JsonAlias({"teacherId", "teacher_id", "host_teacher_id"})
         Long hostTeacherId,
 
         @NotBlank(message = "Title is required")
@@ -24,11 +26,14 @@ public record CreateLiveClassRequest(
         String description,
 
         @NotNull(message = "Scheduled start time is required")
+        @JsonAlias({"startTime", "startAt", "scheduledStartTime", "scheduled_start_at"})
         Instant scheduledStartAt,
 
         @NotNull(message = "Scheduled end time is required")
+        @JsonAlias({"endTime", "endAt", "scheduledEndTime", "scheduled_end_at"})
         Instant scheduledEndAt,
 
+        @JsonAlias({"autoRecordingEnabled", "autoRecording", "recordingEnabled", "auto_record_enabled"})
         Boolean autoRecordEnabled,
 
         Boolean attendanceRequired

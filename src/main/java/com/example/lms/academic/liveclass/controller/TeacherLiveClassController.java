@@ -2,6 +2,7 @@ package com.example.lms.academic.liveclass.controller;
 
 import com.example.lms.academic.liveclass.dto.EndLiveClassRequest;
 import com.example.lms.academic.liveclass.dto.ParticipantEventRequest;
+import com.example.lms.academic.liveclass.dto.RecordingEventRequest;
 import com.example.lms.academic.liveclass.enums.LiveClassStatus;
 import com.example.lms.academic.liveclass.service.LiveClassAttendanceService;
 import com.example.lms.academic.liveclass.service.LiveClassSessionService;
@@ -84,6 +85,18 @@ public class TeacherLiveClassController {
         return ApiResponse.success(
                 "Live class ended successfully",
                 liveClassSessionService.endSession(authenticatedUser, id, request));
+    }
+
+    @Operation(summary = "Record a Jitsi/Jibri recording event from the teacher client")
+    @PostMapping("/{id}/recording-events")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<?> recordRecordingEvent(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable Long id,
+            @Valid @RequestBody RecordingEventRequest request) {
+        return ApiResponse.success(
+                "Recording event recorded successfully",
+                liveClassSessionService.recordTeacherRecordingEvent(authenticatedUser, id, request));
     }
 
     @Operation(summary = "Build Jitsi meeting payload for teacher")

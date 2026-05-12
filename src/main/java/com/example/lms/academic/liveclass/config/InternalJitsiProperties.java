@@ -9,9 +9,9 @@ import org.springframework.validation.annotation.Validated;
 @Getter
 @Setter
 @Validated
-@ConfigurationProperties(prefix = "internal.jitsi")
+@ConfigurationProperties(prefix = "lms.internal")
 public class InternalJitsiProperties {
 
     @NotBlank
-    private String sharedSecret;
+    private String recordingApiKey;
 }

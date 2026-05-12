@@ -39,6 +39,16 @@ public interface BatchStudentRepository extends JpaRepository<BatchStudent, Long
             @Param("studentIds") Collection<Long> studentIds);
 
     @Query("""
+            select bs.batch.id
+            from BatchStudent bs
+            where bs.student.id = :studentId
+              and bs.batch.institute.id = :instituteId
+            """)
+    List<Long> findAssignedBatchIds(
+            @Param("studentId") Long studentId,
+            @Param("instituteId") Long instituteId);
+
+    @Query("""
             select bs.batch.id, count(bs.id)
             from BatchStudent bs
             where bs.batch.id in :batchIds
