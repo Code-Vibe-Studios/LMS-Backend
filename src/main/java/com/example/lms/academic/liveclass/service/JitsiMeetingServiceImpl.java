@@ -27,6 +27,7 @@ public class JitsiMeetingServiceImpl implements JitsiMeetingService {
 
     private final JitsiProperties jitsiProperties;
     private final FrontendProperties frontendProperties;
+    private final JitsiRecordingSupportService jitsiRecordingSupportService;
 
     @Override
     public String generateRoomName(Long instituteId, Long batchId) {
@@ -77,15 +78,26 @@ public class JitsiMeetingServiceImpl implements JitsiMeetingService {
         return Optional.of(builder.signWith(privateKey, Jwts.SIG.RS256).compact());
     }
 
+    @Override
+    public boolean isManagedRecordingSupported() {
+        return jitsiRecordingSupportService.isManagedRecordingSupported();
+    }
+
     private JitsiJoinPayloadResponse buildPayload(
             LiveClassSession session,
             User user,
             boolean moderator,
             boolean canJoin) {
+        boolean recordingEnabled = session.isAutoRecordEnabled()
+                && jitsiRecordingSupportService.isManagedRecordingSupported(session.getJitsiDomain());
         Map<String, Object> configOverrides = new LinkedHashMap<>();
         String returnUrl = buildReturnUrl(session, moderator);
-        configOverrides.put("fileRecordingsEnabled", jitsiProperties.getFeatures().isFileRecordingsEnabled());
-        configOverrides.put("fileRecordingsServiceEnabled", jitsiProperties.getFeatures().isFileRecordingsServiceEnabled());
+        configOverrides.put(
+                "fileRecordingsEnabled",
+                recordingEnabled && jitsiProperties.getFeatures().isFileRecordingsEnabled());
+        configOverrides.put(
+                "fileRecordingsServiceEnabled",
+                recordingEnabled && jitsiProperties.getFeatures().isFileRecordingsServiceEnabled());
         configOverrides.put("localRecording", Map.of("disable", jitsiProperties.getFeatures().isLocalRecordingDisable()));
         configOverrides.put("recordings", Map.of("showRecordingLink", jitsiProperties.getFeatures().isShowRecordingLink()));
         configOverrides.put("returnUrl", returnUrl);
@@ -107,7 +119,7 @@ public class JitsiMeetingServiceImpl implements JitsiMeetingService {
                 session.getTitle(),
                 moderator,
                 canJoin,
-                session.isAutoRecordEnabled(),
+                recordingEnabled,
                 session.isAutoRecordEnabled(),
                 session.getRecordingStatus(),
                 false,

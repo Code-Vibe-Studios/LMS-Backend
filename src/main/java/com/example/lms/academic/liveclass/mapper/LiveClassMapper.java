@@ -4,12 +4,15 @@ import com.example.lms.academic.liveclass.dto.LiveClassDetailResponse;
 import com.example.lms.academic.liveclass.dto.LiveClassSummaryResponse;
 import com.example.lms.academic.liveclass.dto.RecordingResponse;
 import com.example.lms.academic.liveclass.entity.LiveClassSession;
+import java.time.Duration;
+import java.time.Instant;
 import org.springframework.stereotype.Component;
 
 @Component
 public class LiveClassMapper {
 
     public LiveClassSummaryResponse toSummaryResponse(LiveClassSession session) {
+        Long recordingAvailabilityEtaSeconds = calculateRecordingAvailabilityEtaSeconds(session.getRecordingEstimatedAvailableAt());
         return new LiveClassSummaryResponse(
                 session.getId(),
                 session.getCourse().getId(),
@@ -23,6 +26,12 @@ public class LiveClassMapper {
                 session.getProvider(),
                 session.getStatus(),
                 session.getRecordingStatus(),
+                session.getRecordingProcessingStartedAt(),
+                session.getRecordingEstimatedAvailableAt(),
+                recordingAvailabilityEtaSeconds,
+                session.getRecordingProgressPercent(),
+                session.getRecordingStatusMessage(),
+                session.getRecordingFailureReason(),
                 session.getScheduledStartAt(),
                 session.getScheduledEndAt(),
                 session.getActualStartAt(),
@@ -33,6 +42,7 @@ public class LiveClassMapper {
     }
 
     public LiveClassDetailResponse toDetailResponse(LiveClassSession session, RecordingResponse recording) {
+        Long recordingAvailabilityEtaSeconds = calculateRecordingAvailabilityEtaSeconds(session.getRecordingEstimatedAvailableAt());
         return new LiveClassDetailResponse(
                 session.getId(),
                 session.getInstitute().getId(),
@@ -51,6 +61,12 @@ public class LiveClassMapper {
                 session.getRoomName(),
                 session.getStatus(),
                 session.getRecordingStatus(),
+                session.getRecordingProcessingStartedAt(),
+                session.getRecordingEstimatedAvailableAt(),
+                recordingAvailabilityEtaSeconds,
+                session.getRecordingProgressPercent(),
+                session.getRecordingStatusMessage(),
+                session.getRecordingFailureReason(),
                 session.getScheduledStartAt(),
                 session.getScheduledEndAt(),
                 session.getActualStartAt(),
@@ -86,5 +102,14 @@ public class LiveClassMapper {
                 recording.isVisibleToStudents(),
                 recording.getCreatedAt()
         );
+    }
+
+    private Long calculateRecordingAvailabilityEtaSeconds(Instant recordingEstimatedAvailableAt) {
+        if (recordingEstimatedAvailableAt == null) {
+            return null;
+        }
+
+        long etaSeconds = Duration.between(Instant.now(), recordingEstimatedAvailableAt).getSeconds();
+        return Math.max(0L, etaSeconds);
     }
 }

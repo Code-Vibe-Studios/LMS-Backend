@@ -14,4 +14,6 @@ public interface JitsiMeetingService {
     JitsiJoinPayloadResponse buildStudentPayload(LiveClassSession session, User student);
 
     Optional<String> generateJwt(LiveClassSession session, User user, boolean moderator);
+
+    boolean isManagedRecordingSupported();
 }

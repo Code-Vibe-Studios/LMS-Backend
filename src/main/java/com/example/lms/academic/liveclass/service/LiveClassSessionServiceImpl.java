@@ -42,6 +42,7 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
     private final JitsiMeetingService jitsiMeetingService;
     private final LiveClassMapper liveClassMapper;
     private final JitsiProperties jitsiProperties;
+    private final JitsiRecordingSupportService jitsiRecordingSupportService;
 
     @Override
     public LiveClassDetailResponse createLiveClass(AuthenticatedUser currentUser, CreateLiveClassRequest request) {
@@ -63,6 +64,7 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
         User hostTeacher = authorizationService.getTeacher(currentUser.instituteId(), request.hostTeacherId());
         authorizationService.validateTeacherAssignedToBatch(batch.getId(), hostTeacher.getId(), currentUser.instituteId());
         User admin = authorizationService.getInstituteAdmin(currentUser.instituteId(), currentUser.id());
+        boolean autoRecordEnabled = resolveAutoRecordEnabled(request);
 
         String provisionalRoomName = generateUniqueProvisionalRoomName(batch.getInstitute().getId(), batch.getId());
         LiveClassSession session = LiveClassSession.builder()
@@ -80,7 +82,7 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
                 .scheduledEndAt(request.scheduledEndAt())
                 .status(LiveClassStatus.SCHEDULED)
                 .recordingStatus(LiveClassRecordingStatus.NOT_STARTED)
-                .autoRecordEnabled(request.autoRecordEnabled() == null || request.autoRecordEnabled())
+                .autoRecordEnabled(autoRecordEnabled)
                 .attendanceRequired(request.attendanceRequired() == null || request.attendanceRequired())
                 .build();
 
@@ -392,6 +394,18 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
             }
             default -> throw new BusinessRuleException("Only institute admins or assigned teachers can end live classes");
         };
+    }
+
+    private boolean resolveAutoRecordEnabled(CreateLiveClassRequest request) {
+        if (request.autoRecordEnabled() == null) {
+            return jitsiRecordingSupportService.isManagedRecordingSupported(jitsiProperties.getDomain());
+        }
+
+        if (request.autoRecordEnabled() && !jitsiRecordingSupportService.isManagedRecordingSupported(jitsiProperties.getDomain())) {
+            throw new BusinessRuleException(jitsiRecordingSupportService.getUnsupportedRecordingReason(jitsiProperties.getDomain()));
+        }
+
+        return request.autoRecordEnabled();
     }
 
     private void ensureMeetingAccessibleForTeacher(LiveClassSession session) {
