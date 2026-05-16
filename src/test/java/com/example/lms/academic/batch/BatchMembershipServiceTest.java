@@ -27,6 +27,7 @@ import com.example.lms.common.enums.Status;
 import com.example.lms.common.exception.BusinessRuleException;
 import com.example.lms.common.exception.ForbiddenOperationException;
 import com.example.lms.institute.entity.Institute;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.user.entity.User;
 import com.example.lms.user.repository.UserRepository;
@@ -58,6 +59,9 @@ class BatchMembershipServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private EmailNotificationService emailNotificationService;
+
     private BatchMembershipService batchMembershipService;
 
     private AuthenticatedUser instituteAdmin;
@@ -71,7 +75,8 @@ class BatchMembershipServiceTest {
                 batchTeacherRepository,
                 batchStudentRepository,
                 userRepository,
-                new BatchMembershipMapper()
+                new BatchMembershipMapper(),
+                emailNotificationService
         );
 
         instituteAdmin = new AuthenticatedUser(
@@ -139,6 +144,7 @@ class BatchMembershipServiceTest {
         verify(batchTeacherRepository).saveAll(assignmentsCaptor.capture());
         assertThat(assignmentsCaptor.getValue()).hasSize(1);
         assertThat(assignmentsCaptor.getValue().get(0).getTeacher().getId()).isEqualTo(2L);
+        verify(emailNotificationService).notifyTeacherAssignedToBatch(teacherTwo, batch);
     }
 
     @Test
@@ -205,6 +211,7 @@ class BatchMembershipServiceTest {
         assertThat(response.removedCount()).isEqualTo(1);
         assertThat(response.removedIds()).containsExactly(5L);
         verify(batchTeacherRepository).delete(batchTeacher);
+        verify(emailNotificationService).notifyTeacherRemovedFromBatch(teacher, batch);
     }
 
     @Test
@@ -226,6 +233,7 @@ class BatchMembershipServiceTest {
         assertThat(response.removedCount()).isEqualTo(1);
         assertThat(response.removedIds()).containsExactly(15L);
         verify(batchStudentRepository).delete(batchStudent);
+        verify(emailNotificationService).notifyStudentRemovedFromBatch(student, batch);
     }
 
     @Test

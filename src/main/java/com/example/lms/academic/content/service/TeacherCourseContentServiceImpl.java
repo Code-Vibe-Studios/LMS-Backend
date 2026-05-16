@@ -2,6 +2,7 @@ package com.example.lms.academic.content.service;
 
 import com.example.lms.academic.batch.entity.Batch;
 import com.example.lms.academic.batch.repository.BatchRepository;
+import com.example.lms.academic.batch.repository.BatchStudentRepository;
 import com.example.lms.academic.content.dto.CompleteUploadRequest;
 import com.example.lms.academic.content.dto.CourseContentListResponse;
 import com.example.lms.academic.content.dto.CourseContentResponse;
@@ -19,6 +20,7 @@ import com.example.lms.academic.course.entity.Course;
 import com.example.lms.academic.course.repository.CourseRepository;
 import com.example.lms.common.exception.InvalidBatchMappingException;
 import com.example.lms.common.exception.ResourceNotFoundException;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.storage.dto.StorageObjectMetadata;
 import com.example.lms.storage.enums.StorageProviderType;
@@ -52,6 +54,8 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
     private final CourseContentAuthorizationService authorizationService;
     private final CourseContentValidationService validationService;
     private final StorageService storageService;
+    private final BatchStudentRepository batchStudentRepository;
+    private final EmailNotificationService emailNotificationService;
 
     @Override
     public UploadInitResponse initializeUpload(AuthenticatedUser currentUser, UploadInitRequest request) {
@@ -180,6 +184,7 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
                 savedContent.isUploadCompleted(),
                 savedContent.getFileSize(),
                 savedContent.getContentTypeMime());
+        notifyStudentsIfContentAvailable(savedContent, true);
         return courseContentMapper.toResponse(savedContent);
     }
 
@@ -261,6 +266,7 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
                 currentUser.instituteId());
         validationService.validateUpdateRequest(content, request);
         validationService.validateStatusTransition(content, request.status());
+        CourseContentStatus previousStatus = content.getStatus();
 
         content.setTitle(request.title().trim());
         content.setDescription(normalizeOptionalText(request.description()));
@@ -271,7 +277,9 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
         content.setStatus(request.status());
 
         log.info("Updated content metadata contentId={} teacherId={}", contentId, currentUser.id());
-        return courseContentMapper.toResponse(courseContentRepository.save(content));
+        CourseContent savedContent = courseContentRepository.save(content);
+        notifyStudentsIfPublishedNow(savedContent, previousStatus);
+        return courseContentMapper.toResponse(savedContent);
     }
 
     @Override
@@ -295,9 +303,12 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
                 currentUser.id(),
                 currentUser.instituteId());
         validationService.validateStatusTransition(content, status);
+        CourseContentStatus previousStatus = content.getStatus();
         content.setStatus(status);
         log.info("Updated content status contentId={} status={} teacherId={}", contentId, status, currentUser.id());
-        return courseContentMapper.toResponse(courseContentRepository.save(content));
+        CourseContent savedContent = courseContentRepository.save(content);
+        notifyStudentsIfPublishedNow(savedContent, previousStatus);
+        return courseContentMapper.toResponse(savedContent);
     }
 
     @Override
@@ -371,5 +382,21 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
 
     private String normalizeOptionalText(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private void notifyStudentsIfPublishedNow(CourseContent content, CourseContentStatus previousStatus) {
+        notifyStudentsIfContentAvailable(content, previousStatus != CourseContentStatus.PUBLISHED);
+    }
+
+    private void notifyStudentsIfContentAvailable(CourseContent content, boolean newlyAvailable) {
+        boolean studentVisible = content.isUploadCompleted() || content.getContentType() == CourseContentType.OTHER;
+        if (!newlyAvailable || content.getStatus() != CourseContentStatus.PUBLISHED || !studentVisible) {
+            return;
+        }
+        List<User> students = batchStudentRepository.findStudentsByBatchIdAndInstituteId(
+                content.getBatch().getId(),
+                content.getInstitute().getId()
+        );
+        emailNotificationService.notifyCourseContentAvailable(content, students);
     }
 }
