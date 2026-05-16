@@ -5,6 +5,7 @@ import com.example.lms.common.exception.ConflictException;
 import com.example.lms.common.exception.ResourceNotFoundException;
 import com.example.lms.institute.entity.Institute;
 import com.example.lms.institute.service.InstituteService;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.user.dto.CreateInstituteAdminRequest;
 import com.example.lms.user.dto.CreateStudentRequest;
 import com.example.lms.user.dto.CreateTeacherRequest;
@@ -30,6 +31,7 @@ public class UserService {
     private final InstituteService instituteService;
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
+    private final EmailNotificationService emailNotificationService;
 
     public UserResponse createInstituteAdmin(CreateInstituteAdminRequest request) {
         String normalizedEmail = normalizeEmail(request.email());
@@ -37,7 +39,9 @@ public class UserService {
 
         Institute institute = instituteService.getInstituteEntity(request.instituteId());
         User user = userMapper.toInstituteAdmin(request, institute, passwordEncoder.encode(request.password()));
-        return userMapper.toResponse(userRepository.save(user));
+        User savedUser = userRepository.save(user);
+        emailNotificationService.notifyUserCreated(savedUser, request.password());
+        return userMapper.toResponse(savedUser);
     }
 
     public UserResponse createTeacher(Long instituteId, CreateTeacherRequest request) {
@@ -46,7 +50,9 @@ public class UserService {
 
         Institute institute = instituteService.getInstituteEntity(instituteId);
         User user = userMapper.toTeacher(request, institute, passwordEncoder.encode(request.password()));
-        return userMapper.toResponse(userRepository.save(user));
+        User savedUser = userRepository.save(user);
+        emailNotificationService.notifyUserCreated(savedUser, request.password());
+        return userMapper.toResponse(savedUser);
     }
 
     public UserResponse createStudent(Long instituteId, CreateStudentRequest request) {
@@ -55,7 +61,9 @@ public class UserService {
 
         Institute institute = instituteService.getInstituteEntity(instituteId);
         User user = userMapper.toStudent(request, institute, passwordEncoder.encode(request.password()));
-        return userMapper.toResponse(userRepository.save(user));
+        User savedUser = userRepository.save(user);
+        emailNotificationService.notifyUserCreated(savedUser, request.password());
+        return userMapper.toResponse(savedUser);
     }
 
     @Transactional(readOnly = true)
@@ -76,8 +84,13 @@ public class UserService {
 
     public UserResponse updateTeacherStatus(Long instituteId, Long teacherId, UpdateUserStatusRequest request) {
         User teacher = getInstituteUserByRole(instituteId, teacherId, RoleType.TEACHER);
+        var previousStatus = teacher.getStatus();
         teacher.setStatus(request.status());
-        return userMapper.toResponse(userRepository.save(teacher));
+        User savedTeacher = userRepository.save(teacher);
+        if (previousStatus != request.status()) {
+            emailNotificationService.notifyUserStatusChanged(savedTeacher, request.status());
+        }
+        return userMapper.toResponse(savedTeacher);
     }
 
     @Transactional(readOnly = true)

@@ -12,6 +12,7 @@ import com.example.lms.academic.assessment.enums.AssessmentStatus;
 import com.example.lms.academic.assessment.enums.ResultPublishMode;
 import com.example.lms.academic.assessment.repository.AssessmentResultRepository;
 import com.example.lms.common.exception.BusinessRuleException;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.user.entity.User;
 import com.example.lms.user.repository.UserRepository;
 import java.math.BigDecimal;
@@ -27,12 +28,15 @@ public class AssessmentResultServiceImpl implements AssessmentResultService {
 
     private final AssessmentResultRepository assessmentResultRepository;
     private final UserRepository userRepository;
+    private final EmailNotificationService emailNotificationService;
 
     public AssessmentResultServiceImpl(
             AssessmentResultRepository assessmentResultRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            EmailNotificationService emailNotificationService) {
         this.assessmentResultRepository = assessmentResultRepository;
         this.userRepository = userRepository;
+        this.emailNotificationService = emailNotificationService;
     }
 
     @Override
@@ -47,6 +51,7 @@ public class AssessmentResultServiceImpl implements AssessmentResultService {
                         .attempt(attempt)
                         .student(attempt.getStudent())
                         .build());
+        boolean previouslyPublished = result.getPublishedAt() != null;
 
         BigDecimal obtainedMarks = answers.stream()
                 .map(answer -> answer.getAwardedMarks() == null ? BigDecimal.ZERO : answer.getAwardedMarks())
@@ -92,7 +97,11 @@ public class AssessmentResultServiceImpl implements AssessmentResultService {
             attempt.setStatus(com.example.lms.academic.assessment.enums.AssessmentAttemptStatus.EVALUATED);
         }
 
-        return assessmentResultRepository.save(result);
+        AssessmentResult savedResult = assessmentResultRepository.save(result);
+        if (!previouslyPublished && savedResult.getPublishedAt() != null) {
+            emailNotificationService.notifyAssessmentResultPublished(savedResult);
+        }
+        return savedResult;
     }
 
     @Override
@@ -118,6 +127,9 @@ public class AssessmentResultServiceImpl implements AssessmentResultService {
         if (!unpublishedResults.isEmpty()) {
             assessmentResultRepository.saveAll(unpublishedResults);
         }
+        unpublishedResults.stream()
+                .filter(result -> result.getEvaluationStatus() == AssessmentEvaluationStatus.EVALUATED)
+                .forEach(emailNotificationService::notifyAssessmentResultPublished);
 
         return new AssessmentResultReleaseResponse(assessment.getId(), releasedCount, skippedCount);
     }

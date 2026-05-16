@@ -2,6 +2,7 @@ package com.example.lms.academic.liveclass.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.lms.academic.batch.entity.Batch;
@@ -24,6 +25,7 @@ import com.example.lms.academic.liveclass.repository.LiveClassSessionRepository;
 import com.example.lms.common.enums.CourseStatus;
 import com.example.lms.common.enums.Status;
 import com.example.lms.institute.entity.Institute;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
 import com.example.lms.storage.enums.StorageProviderType;
@@ -31,6 +33,7 @@ import com.example.lms.storage.service.StorageService;
 import com.example.lms.user.entity.User;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -62,6 +65,9 @@ class LiveClassRecordingServiceImplTest {
 
     @Mock
     private JitsiRecordingSupportService jitsiRecordingSupportService;
+
+    @Mock
+    private EmailNotificationService emailNotificationService;
 
     @InjectMocks
     private LiveClassRecordingServiceImpl liveClassRecordingService;
@@ -179,6 +185,16 @@ class LiveClassRecordingServiceImplTest {
                 .thenReturn(Optional.of(recording));
         when(liveClassRecordingRepository.save(any(LiveClassRecording.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(liveClassSessionRepository.save(any(LiveClassSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        User student = User.builder()
+                .id(70L)
+                .institute(session.getInstitute())
+                .firstName("Student")
+                .lastName("One")
+                .email("student@codevibe.test")
+                .status(Status.ACTIVE)
+                .build();
+        when(batchStudentRepository.findStudentsByBatchIdAndInstituteId(session.getBatch().getId(), session.getInstitute().getId()))
+                .thenReturn(List.of(student));
         when(liveClassMapper.toRecordingResponse(any(LiveClassRecording.class))).thenReturn(new RecordingResponse(
                 500L,
                 session.getId(),
@@ -207,6 +223,7 @@ class LiveClassRecordingServiceImplTest {
         assertThat(session.getRecordingProgressPercent()).isEqualTo(100);
         assertThat(session.getRecordingStatusMessage()).isEqualTo("Recording is available for playback.");
         assertThat(session.getRecordingFailureReason()).isNull();
+        verify(emailNotificationService).notifyRecordingAvailable(session, recording, List.of(student));
     }
 
     private LiveClassSession session() {

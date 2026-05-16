@@ -18,6 +18,7 @@ import com.example.lms.common.exception.BusinessRuleException;
 import com.example.lms.common.exception.ForbiddenOperationException;
 import com.example.lms.common.exception.ResourceNotFoundException;
 import com.example.lms.common.exception.ValidationException;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.user.entity.User;
 import com.example.lms.user.repository.UserRepository;
@@ -42,18 +43,21 @@ public class BatchMembershipService {
     private final BatchStudentRepository batchStudentRepository;
     private final UserRepository userRepository;
     private final BatchMembershipMapper batchMembershipMapper;
+    private final EmailNotificationService emailNotificationService;
 
     public BatchMembershipService(
             BatchRepository batchRepository,
             BatchTeacherRepository batchTeacherRepository,
             BatchStudentRepository batchStudentRepository,
             UserRepository userRepository,
-            BatchMembershipMapper batchMembershipMapper) {
+            BatchMembershipMapper batchMembershipMapper,
+            EmailNotificationService emailNotificationService) {
         this.batchRepository = batchRepository;
         this.batchTeacherRepository = batchTeacherRepository;
         this.batchStudentRepository = batchStudentRepository;
         this.userRepository = userRepository;
         this.batchMembershipMapper = batchMembershipMapper;
+        this.emailNotificationService = emailNotificationService;
     }
 
     @Transactional(readOnly = true)
@@ -90,6 +94,7 @@ public class BatchMembershipService {
             batchTeacherRepository.saveAll(addedIds.stream()
                     .map(teacherId -> createBatchTeacher(batch, teachersById.get(teacherId)))
                     .toList());
+            notifyTeachersAssigned(batch, addedIds, teachersById);
         }
 
         return batchMembershipMapper.toMutationResponse(
@@ -121,6 +126,8 @@ public class BatchMembershipService {
         List<Long> removedIds = existingTeacherIds.stream()
                 .filter(existingTeacherId -> !teacherIds.contains(existingTeacherId))
                 .toList();
+        Map<Long, User> existingTeachersById = existingAssignments.stream()
+                .collect(Collectors.toMap(assignment -> assignment.getTeacher().getId(), BatchTeacher::getTeacher));
 
         if (!removedIds.isEmpty()) {
             batchTeacherRepository.deleteAll(existingAssignments.stream()
@@ -133,6 +140,8 @@ public class BatchMembershipService {
                     .map(teacherId -> createBatchTeacher(batch, teachersById.get(teacherId)))
                     .toList());
         }
+        notifyTeachersRemoved(batch, removedIds, existingTeachersById);
+        notifyTeachersAssigned(batch, addedIds, teachersById);
 
         return batchMembershipMapper.toMutationResponse(
                 batchId,
@@ -148,12 +157,13 @@ public class BatchMembershipService {
             Long teacherId,
             AuthenticatedUser currentUser) {
         Long instituteId = requireInstituteAdmin(currentUser);
-        validateBatchAccess(batchId, instituteId);
+        Batch batch = validateBatchAccess(batchId, instituteId);
         validateTeacherForInstitute(teacherId, instituteId, false);
 
         BatchTeacher batchTeacher = batchTeacherRepository.findByBatch_IdAndTeacher_Id(batchId, teacherId)
                 .orElseThrow(() -> new ResourceNotFoundException("Teacher is not assigned to this batch"));
         batchTeacherRepository.delete(batchTeacher);
+        emailNotificationService.notifyTeacherRemovedFromBatch(batchTeacher.getTeacher(), batch);
 
         return batchMembershipMapper.toMutationResponse(
                 batchId,
@@ -198,6 +208,7 @@ public class BatchMembershipService {
             batchStudentRepository.saveAll(addedIds.stream()
                     .map(studentId -> createBatchStudent(batch, studentsById.get(studentId)))
                     .toList());
+            notifyStudentsAssigned(batch, addedIds, studentsById, instituteId);
         }
 
         return batchMembershipMapper.toMutationResponse(
@@ -229,6 +240,8 @@ public class BatchMembershipService {
         List<Long> removedIds = existingStudentIds.stream()
                 .filter(existingStudentId -> !studentIds.contains(existingStudentId))
                 .toList();
+        Map<Long, User> existingStudentsById = existingAssignments.stream()
+                .collect(Collectors.toMap(assignment -> assignment.getStudent().getId(), BatchStudent::getStudent));
 
         if (!removedIds.isEmpty()) {
             batchStudentRepository.deleteAll(existingAssignments.stream()
@@ -241,6 +254,8 @@ public class BatchMembershipService {
                     .map(studentId -> createBatchStudent(batch, studentsById.get(studentId)))
                     .toList());
         }
+        notifyStudentsRemoved(batch, removedIds, existingStudentsById);
+        notifyStudentsAssigned(batch, addedIds, studentsById, instituteId);
 
         return batchMembershipMapper.toMutationResponse(
                 batchId,
@@ -256,12 +271,13 @@ public class BatchMembershipService {
             Long studentId,
             AuthenticatedUser currentUser) {
         Long instituteId = requireInstituteAdmin(currentUser);
-        validateBatchAccess(batchId, instituteId);
+        Batch batch = validateBatchAccess(batchId, instituteId);
         validateStudentForInstitute(studentId, instituteId, false);
 
         BatchStudent batchStudent = batchStudentRepository.findByBatch_IdAndStudent_Id(batchId, studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student is not assigned to this batch"));
         batchStudentRepository.delete(batchStudent);
+        emailNotificationService.notifyStudentRemovedFromBatch(batchStudent.getStudent(), batch);
 
         return batchMembershipMapper.toMutationResponse(
                 batchId,
@@ -407,6 +423,51 @@ public class BatchMembershipService {
         batchStudent.setBatch(batch);
         batchStudent.setStudent(student);
         return batchStudent;
+    }
+
+    private void notifyTeachersAssigned(Batch batch, List<Long> teacherIds, Map<Long, User> teachersById) {
+        if (teacherIds.isEmpty()) {
+            return;
+        }
+        teacherIds.stream()
+                .map(teachersById::get)
+                .filter(Objects::nonNull)
+                .forEach(teacher -> emailNotificationService.notifyTeacherAssignedToBatch(teacher, batch));
+    }
+
+    private void notifyTeachersRemoved(Batch batch, List<Long> teacherIds, Map<Long, User> teachersById) {
+        if (teacherIds.isEmpty()) {
+            return;
+        }
+        teacherIds.stream()
+                .map(teachersById::get)
+                .filter(Objects::nonNull)
+                .forEach(teacher -> emailNotificationService.notifyTeacherRemovedFromBatch(teacher, batch));
+    }
+
+    private void notifyStudentsAssigned(
+            Batch batch,
+            List<Long> studentIds,
+            Map<Long, User> studentsById,
+            Long instituteId) {
+        if (studentIds.isEmpty()) {
+            return;
+        }
+        List<User> assignedTeachers = batchTeacherRepository.findTeachersByBatchIdAndInstituteId(batch.getId(), instituteId);
+        studentIds.stream()
+                .map(studentsById::get)
+                .filter(Objects::nonNull)
+                .forEach(student -> emailNotificationService.notifyStudentAssignedToBatch(student, batch, assignedTeachers));
+    }
+
+    private void notifyStudentsRemoved(Batch batch, List<Long> studentIds, Map<Long, User> studentsById) {
+        if (studentIds.isEmpty()) {
+            return;
+        }
+        studentIds.stream()
+                .map(studentsById::get)
+                .filter(Objects::nonNull)
+                .forEach(student -> emailNotificationService.notifyStudentRemovedFromBatch(student, batch));
     }
 
     private String roleLabel(RoleType role) {

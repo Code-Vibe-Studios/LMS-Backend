@@ -19,6 +19,7 @@ import com.example.lms.academic.liveclass.repository.LiveClassSessionRepository;
 import com.example.lms.common.exception.BusinessRuleException;
 import com.example.lms.common.exception.ConflictException;
 import com.example.lms.common.exception.ResourceNotFoundException;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
@@ -50,6 +51,7 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
     private final LiveClassMapper liveClassMapper;
     private final StorageService storageService;
     private final JitsiRecordingSupportService jitsiRecordingSupportService;
+    private final EmailNotificationService emailNotificationService;
 
     @Override
     public void markRecordingProcessing(LiveClassSession session) {
@@ -242,6 +244,16 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
                 savedRecording.getSizeBytes(),
                 savedRecording.getMimeType(),
                 savedRecording.isVisibleToStudents());
+        if (savedRecording.isVisibleToStudents()) {
+            emailNotificationService.notifyRecordingAvailable(
+                    session,
+                    savedRecording,
+                    batchStudentRepository.findStudentsByBatchIdAndInstituteId(
+                            savedRecording.getBatchId(),
+                            savedRecording.getInstituteId()
+                    )
+            );
+        }
         return liveClassMapper.toRecordingResponse(savedRecording);
     }
 

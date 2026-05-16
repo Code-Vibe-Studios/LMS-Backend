@@ -2,6 +2,7 @@ package com.example.lms.academic.assessment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.lms.academic.assessment.entity.Assessment;
@@ -16,6 +17,7 @@ import com.example.lms.academic.assessment.enums.AssessmentResultStatus;
 import com.example.lms.academic.assessment.enums.ResultPublishMode;
 import com.example.lms.academic.assessment.repository.AssessmentResultRepository;
 import com.example.lms.academic.assessment.service.AssessmentResultServiceImpl;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.user.repository.UserRepository;
 import java.math.BigDecimal;
 import java.util.List;
@@ -34,6 +36,9 @@ class AssessmentResultServiceImplTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private EmailNotificationService emailNotificationService;
 
     @InjectMocks
     private AssessmentResultServiceImpl assessmentResultService;
@@ -63,6 +68,7 @@ class AssessmentResultServiceImplTest {
         assertThat(result.getResultStatus()).isEqualTo(AssessmentResultStatus.PASS);
         assertThat(result.getPublishedAt()).isNotNull();
         assertThat(attempt.getStatus()).isEqualTo(AssessmentAttemptStatus.EVALUATED);
+        verify(emailNotificationService).notifyAssessmentResultPublished(result);
     }
 
     @Test

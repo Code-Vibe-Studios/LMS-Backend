@@ -20,6 +20,17 @@ spring:
     baseline-on-migrate: true
   jackson:
     default-property-inclusion: non_null
+  mail:
+    host: smtpout.secureserver.net
+    port: 465
+    username: info@codevibestudios.com
+    password: Mnshpv1@9972174565
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
 
 server:
   port: ${SERVER_PORT:8082}
@@ -40,6 +51,8 @@ jitsi:
 lms:
   internal:
     recording-api-key: ${LMS_INTERNAL_RECORDING_API_KEY:change-me-before-production}
+  email:
+    enabled: ${LMS_EMAIL_ENABLED:true}
 
 app:
   frontend:

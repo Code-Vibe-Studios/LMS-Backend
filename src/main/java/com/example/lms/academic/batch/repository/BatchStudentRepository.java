@@ -1,6 +1,7 @@
 package com.example.lms.academic.batch.repository;
 
 import com.example.lms.academic.batch.entity.BatchStudent;
+import com.example.lms.user.entity.User;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +38,19 @@ public interface BatchStudentRepository extends JpaRepository<BatchStudent, Long
     List<Long> findAssignedStudentIds(
             @Param("batchId") Long batchId,
             @Param("studentIds") Collection<Long> studentIds);
+
+    @Query("""
+            select s
+            from BatchStudent bs
+            join bs.student s
+            left join fetch s.institute
+            where bs.batch.id = :batchId
+              and bs.batch.institute.id = :instituteId
+            order by s.firstName asc, s.lastName asc, s.id asc
+            """)
+    List<User> findStudentsByBatchIdAndInstituteId(
+            @Param("batchId") Long batchId,
+            @Param("instituteId") Long instituteId);
 
     @Query("""
             select bs.batch.id

@@ -1,6 +1,8 @@
 package com.example.lms.academic.liveclass.service;
 
 import com.example.lms.academic.batch.entity.Batch;
+import com.example.lms.academic.batch.repository.BatchStudentRepository;
+import com.example.lms.academic.batch.repository.BatchTeacherRepository;
 import com.example.lms.academic.course.entity.Course;
 import com.example.lms.academic.liveclass.config.JitsiProperties;
 import com.example.lms.academic.liveclass.dto.CreateLiveClassRequest;
@@ -19,10 +21,13 @@ import com.example.lms.academic.liveclass.repository.LiveClassSessionRepository;
 import com.example.lms.common.enums.RoleType;
 import com.example.lms.common.exception.BadRequestException;
 import com.example.lms.common.exception.BusinessRuleException;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.user.entity.User;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -43,6 +48,9 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
     private final LiveClassMapper liveClassMapper;
     private final JitsiProperties jitsiProperties;
     private final JitsiRecordingSupportService jitsiRecordingSupportService;
+    private final BatchStudentRepository batchStudentRepository;
+    private final BatchTeacherRepository batchTeacherRepository;
+    private final EmailNotificationService emailNotificationService;
 
     @Override
     public LiveClassDetailResponse createLiveClass(AuthenticatedUser currentUser, CreateLiveClassRequest request) {
@@ -99,6 +107,7 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
                 savedSession.getRoomName(),
                 savedSession.isAutoRecordEnabled(),
                 savedSession.getRecordingStatus());
+        notifyLiveClassScheduled(savedSession, hostTeacher);
         return liveClassMapper.toDetailResponse(savedSession, null);
     }
 
@@ -285,6 +294,7 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
         session.setRecordingStatus(LiveClassRecordingStatus.NOT_STARTED);
         LiveClassSession savedSession = liveClassSessionRepository.save(session);
         log.info("Cancelled live class sessionId={} adminId={}", sessionId, currentUser.id());
+        notifyLiveClassCancelled(savedSession);
         return liveClassMapper.toDetailResponse(
                 savedSession,
                 liveClassRecordingService.getSessionRecording(currentUser.instituteId(), sessionId));
@@ -465,5 +475,29 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
 
     private String normalizeOptionalText(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private void notifyLiveClassScheduled(LiveClassSession session, User hostTeacher) {
+        Long instituteId = session.getInstitute().getId();
+        Long batchId = session.getBatch().getId();
+        List<User> students = batchStudentRepository.findStudentsByBatchIdAndInstituteId(batchId, instituteId);
+        List<User> teachers = teachersIncludingHost(batchId, instituteId, hostTeacher);
+        emailNotificationService.notifyLiveClassScheduled(session, students, teachers);
+    }
+
+    private void notifyLiveClassCancelled(LiveClassSession session) {
+        Long instituteId = session.getInstitute().getId();
+        Long batchId = session.getBatch().getId();
+        List<User> students = batchStudentRepository.findStudentsByBatchIdAndInstituteId(batchId, instituteId);
+        List<User> teachers = teachersIncludingHost(batchId, instituteId, session.getHostTeacher());
+        emailNotificationService.notifyLiveClassCancelled(session, students, teachers);
+    }
+
+    private List<User> teachersIncludingHost(Long batchId, Long instituteId, User hostTeacher) {
+        List<User> teachers = new ArrayList<>(batchTeacherRepository.findTeachersByBatchIdAndInstituteId(batchId, instituteId));
+        if (hostTeacher != null && teachers.stream().noneMatch(teacher -> Objects.equals(teacher.getId(), hostTeacher.getId()))) {
+            teachers.add(hostTeacher);
+        }
+        return teachers;
     }
 }

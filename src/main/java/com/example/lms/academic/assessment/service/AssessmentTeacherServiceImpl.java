@@ -28,8 +28,10 @@ import com.example.lms.academic.assessment.repository.AssessmentRepository;
 import com.example.lms.academic.assessment.repository.AssessmentResultRepository;
 import com.example.lms.academic.assessment.validator.AssessmentValidator;
 import com.example.lms.academic.batch.entity.Batch;
+import com.example.lms.academic.batch.repository.BatchStudentRepository;
 import com.example.lms.academic.course.entity.Course;
 import com.example.lms.common.exception.ConflictException;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.user.entity.User;
 import java.math.BigDecimal;
@@ -57,6 +59,8 @@ public class AssessmentTeacherServiceImpl implements AssessmentTeacherService {
     private final AssessmentAuthorizationService authorizationService;
     private final AssessmentManualEvaluationService manualEvaluationService;
     private final AssessmentResultService assessmentResultService;
+    private final BatchStudentRepository batchStudentRepository;
+    private final EmailNotificationService emailNotificationService;
 
     public AssessmentTeacherServiceImpl(
             AssessmentRepository assessmentRepository,
@@ -69,7 +73,9 @@ public class AssessmentTeacherServiceImpl implements AssessmentTeacherService {
             AssessmentValidator assessmentValidator,
             AssessmentAuthorizationService authorizationService,
             AssessmentManualEvaluationService manualEvaluationService,
-            AssessmentResultService assessmentResultService) {
+            AssessmentResultService assessmentResultService,
+            BatchStudentRepository batchStudentRepository,
+            EmailNotificationService emailNotificationService) {
         this.assessmentRepository = assessmentRepository;
         this.assessmentQuestionRepository = assessmentQuestionRepository;
         this.assessmentAttemptRepository = assessmentAttemptRepository;
@@ -81,6 +87,8 @@ public class AssessmentTeacherServiceImpl implements AssessmentTeacherService {
         this.authorizationService = authorizationService;
         this.manualEvaluationService = manualEvaluationService;
         this.assessmentResultService = assessmentResultService;
+        this.batchStudentRepository = batchStudentRepository;
+        this.emailNotificationService = emailNotificationService;
     }
 
     @Override
@@ -303,6 +311,13 @@ public class AssessmentTeacherServiceImpl implements AssessmentTeacherService {
 
         assessment.setStatus(AssessmentStatus.PUBLISHED);
         Assessment savedAssessment = assessmentRepository.save(assessment);
+        emailNotificationService.notifyAssessmentPublished(
+                savedAssessment,
+                batchStudentRepository.findStudentsByBatchIdAndInstituteId(
+                        savedAssessment.getBatch().getId(),
+                        savedAssessment.getInstitute().getId()
+                )
+        );
         return assessmentMapper.toTeacherDetailResponse(savedAssessment, questions);
     }
 

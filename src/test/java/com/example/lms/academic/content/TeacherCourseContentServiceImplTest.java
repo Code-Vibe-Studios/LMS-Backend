@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.lms.academic.batch.entity.Batch;
 import com.example.lms.academic.batch.repository.BatchRepository;
+import com.example.lms.academic.batch.repository.BatchStudentRepository;
 import com.example.lms.academic.content.dto.CompleteUploadRequest;
 import com.example.lms.academic.content.dto.CourseContentResponse;
 import com.example.lms.academic.content.dto.UploadInitRequest;
@@ -25,6 +26,7 @@ import com.example.lms.academic.content.service.TeacherCourseContentServiceImpl;
 import com.example.lms.academic.course.entity.Course;
 import com.example.lms.academic.course.repository.CourseRepository;
 import com.example.lms.institute.entity.Institute;
+import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
@@ -32,6 +34,7 @@ import com.example.lms.storage.service.StorageService;
 import com.example.lms.user.entity.User;
 import com.example.lms.user.repository.UserRepository;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,6 +71,12 @@ class TeacherCourseContentServiceImplTest {
 
     @Mock
     private StorageService storageService;
+
+    @Mock
+    private BatchStudentRepository batchStudentRepository;
+
+    @Mock
+    private EmailNotificationService emailNotificationService;
 
     @InjectMocks
     private TeacherCourseContentServiceImpl teacherCourseContentService;
@@ -221,6 +230,15 @@ class TeacherCourseContentServiceImplTest {
         when(validationService.normalizeMimeType("video/mp4")).thenReturn("video/mp4");
         when(validationService.resolveContentType("video/mp4")).thenReturn(CourseContentType.VIDEO);
         when(courseContentRepository.saveAndFlush(any(CourseContent.class))).thenAnswer(invocation -> invocation.getArgument(0, CourseContent.class));
+        User student = User.builder()
+                .id(40L)
+                .institute(institute)
+                .firstName("Student")
+                .lastName("One")
+                .email("student1@abc.com")
+                .build();
+        when(batchStudentRepository.findStudentsByBatchIdAndInstituteId(batch.getId(), institute.getId()))
+                .thenReturn(List.of(student));
         when(courseContentMapper.toResponse(any(CourseContent.class))).thenReturn(new CourseContentResponse(
                 content.getId(),
                 course.getId(),
@@ -267,5 +285,6 @@ class TeacherCourseContentServiceImplTest {
         assertThat(finalizedContent.getStatus()).isEqualTo(CourseContentStatus.PUBLISHED);
         assertThat(response.uploadCompleted()).isTrue();
         assertThat(response.status()).isEqualTo(CourseContentStatus.PUBLISHED);
+        verify(emailNotificationService).notifyCourseContentAvailable(finalizedContent, List.of(student));
     }
 }

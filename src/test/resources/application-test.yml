@@ -33,6 +33,8 @@ jitsi:
 lms:
   internal:
     recording-api-key: test-live-class-secret
+  email:
+    enabled: false
 
 app:
   frontend:
