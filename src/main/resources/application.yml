@@ -77,8 +77,11 @@ app:
       access-key: d828d5df2403edc19d099971942c81ec
       secret-key: 01ab4949e20576b45860e686f4293e1ad45dbfab0bea9c4ab5bffaf3617f53df
       public-dev-url: https://pub-db3579b334744265bccd9e422614ae80.r2.dev
+      path-style-access-enabled: true
       presigned-upload-expiry-seconds: ${APP_STORAGE_R2_PRESIGNED_UPLOAD_EXPIRY_SECONDS:900}
       presigned-download-expiry-seconds: ${APP_STORAGE_R2_PRESIGNED_DOWNLOAD_EXPIRY_SECONDS:300}
+      max-presigned-expiry-seconds: ${APP_STORAGE_R2_MAX_PRESIGNED_EXPIRY_SECONDS:3600}
+      api-call-timeout-seconds: ${APP_STORAGE_R2_API_CALL_TIMEOUT_SECONDS:30}
     content:
       allowed-document-mime-types:
         - application/pdf

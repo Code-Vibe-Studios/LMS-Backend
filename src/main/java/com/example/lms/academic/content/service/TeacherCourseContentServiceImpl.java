@@ -24,6 +24,8 @@ import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.storage.dto.StorageObjectMetadata;
 import com.example.lms.storage.enums.StorageProviderType;
+import com.example.lms.storage.service.FileMetadataService;
+import com.example.lms.storage.service.StorageObjectKeyValidator;
 import com.example.lms.storage.service.StorageService;
 import com.example.lms.user.entity.User;
 import com.example.lms.user.repository.UserRepository;
@@ -54,6 +56,8 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
     private final CourseContentAuthorizationService authorizationService;
     private final CourseContentValidationService validationService;
     private final StorageService storageService;
+    private final FileMetadataService fileMetadataService;
+    private final StorageObjectKeyValidator storageObjectKeyValidator;
     private final BatchStudentRepository batchStudentRepository;
     private final EmailNotificationService emailNotificationService;
 
@@ -98,6 +102,12 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
                 savedContent.getId(),
                 request.originalFileName()
         );
+        storageObjectKeyValidator.validateCourseContentKey(
+                objectKey,
+                batch.getInstitute().getId(),
+                course.getId(),
+                batch.getId(),
+                savedContent.getId());
         savedContent.setObjectKey(objectKey);
         savedContent.setFileName(extractStoredFileName(objectKey));
         savedContent.setPublicUrl(storageService.buildPublicUrl(objectKey));
@@ -145,6 +155,12 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
 
         StorageObjectMetadata objectMetadata;
         try {
+            storageObjectKeyValidator.validateCourseContentKey(
+                    content.getObjectKey(),
+                    content.getInstitute().getId(),
+                    content.getCourse().getId(),
+                    content.getBatch().getId(),
+                    content.getId());
             objectMetadata = storageService.headObject(content.getObjectKey());
         } catch (RuntimeException exception) {
             log.error("Failed to inspect uploaded object contentId={} objectKey={} teacherId={}",
@@ -173,6 +189,16 @@ public class TeacherCourseContentServiceImpl implements TeacherCourseContentServ
         }
 
         CourseContent savedContent = courseContentRepository.saveAndFlush(content);
+        fileMetadataService.upsert(
+                savedContent.getInstitute().getId(),
+                savedContent.getCourse().getId(),
+                savedContent.getBatch().getId(),
+                savedContent.getUploadedByUser().getId(),
+                savedContent.getOriginalFileName(),
+                savedContent.getObjectKey(),
+                savedContent.getContentTypeMime(),
+                savedContent.getFileSize(),
+                java.time.Instant.now());
         log.info(
                 "Completed content upload contentId={} instituteId={} courseId={} batchId={} teacherId={} statusAfter={} uploadCompleted={} fileSize={} mimeType={}",
                 contentId,

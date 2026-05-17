@@ -46,11 +46,19 @@ public class StorageProperties {
 
         private String publicDevUrl;
 
+        private boolean pathStyleAccessEnabled = true;
+
         @Positive
         private long presignedUploadExpirySeconds = 900;
 
         @Positive
         private long presignedDownloadExpirySeconds = 300;
+
+        @Positive
+        private long maxPresignedExpirySeconds = 3600;
+
+        @Positive
+        private int apiCallTimeoutSeconds = 30;
     }
 
     @Getter

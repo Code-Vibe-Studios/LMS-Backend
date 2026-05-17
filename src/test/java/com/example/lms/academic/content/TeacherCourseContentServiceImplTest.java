@@ -3,6 +3,8 @@ package com.example.lms.academic.content;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -30,6 +32,8 @@ import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
+import com.example.lms.storage.service.FileMetadataService;
+import com.example.lms.storage.service.StorageObjectKeyValidator;
 import com.example.lms.storage.service.StorageService;
 import com.example.lms.user.entity.User;
 import com.example.lms.user.repository.UserRepository;
@@ -71,6 +75,12 @@ class TeacherCourseContentServiceImplTest {
 
     @Mock
     private StorageService storageService;
+
+    @Mock
+    private FileMetadataService fileMetadataService;
+
+    @Mock
+    private StorageObjectKeyValidator storageObjectKeyValidator;
 
     @Mock
     private BatchStudentRepository batchStudentRepository;
@@ -178,6 +188,7 @@ class TeacherCourseContentServiceImplTest {
         when(storageService.generatePresignedUploadUrl("institutes/1/courses/10/batches/20/content/99/week-1.mp4", "video/mp4"))
                 .thenReturn(new PresignedUploadUrlResponse(
                         "https://upload.example.com/institutes/1/courses/10/batches/20/content/99/week-1.mp4",
+                        "PUT",
                         Map.of("Content-Type", "video/mp4"),
                         900,
                         Instant.parse("2026-04-04T10:15:30Z")
@@ -285,6 +296,16 @@ class TeacherCourseContentServiceImplTest {
         assertThat(finalizedContent.getStatus()).isEqualTo(CourseContentStatus.PUBLISHED);
         assertThat(response.uploadCompleted()).isTrue();
         assertThat(response.status()).isEqualTo(CourseContentStatus.PUBLISHED);
+        verify(fileMetadataService).upsert(
+                anyLong(),
+                anyLong(),
+                anyLong(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyLong(),
+                any(Instant.class));
         verify(emailNotificationService).notifyCourseContentAvailable(finalizedContent, List.of(student));
     }
 }
