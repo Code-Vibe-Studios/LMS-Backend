@@ -137,6 +137,8 @@ class LiveClassRecordingIntegrationTest {
         when(storageService.generatePresignedGetUrl(anyString(), anyString(), anyLong()))
                 .thenAnswer(invocation -> new PresignedDownloadUrlResponse(
                         "https://signed.example.com/" + invocation.getArgument(0, String.class),
+                        "GET",
+                        Map.of(),
                         invocation.getArgument(2, Long.class),
                         Instant.parse("2026-04-23T13:10:00Z")
                 ));

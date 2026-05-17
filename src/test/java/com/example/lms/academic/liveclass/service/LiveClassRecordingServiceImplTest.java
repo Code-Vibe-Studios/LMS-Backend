@@ -2,6 +2,8 @@ package com.example.lms.academic.liveclass.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,6 +31,8 @@ import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
 import com.example.lms.storage.enums.StorageProviderType;
+import com.example.lms.storage.service.FileMetadataService;
+import com.example.lms.storage.service.StorageObjectKeyValidator;
 import com.example.lms.storage.service.StorageService;
 import com.example.lms.user.entity.User;
 import java.time.Instant;
@@ -64,6 +68,12 @@ class LiveClassRecordingServiceImplTest {
     private StorageService storageService;
 
     @Mock
+    private FileMetadataService fileMetadataService;
+
+    @Mock
+    private StorageObjectKeyValidator storageObjectKeyValidator;
+
+    @Mock
     private JitsiRecordingSupportService jitsiRecordingSupportService;
 
     @Mock
@@ -84,6 +94,7 @@ class LiveClassRecordingServiceImplTest {
         );
         PresignedUploadUrlResponse uploadUrlResponse = new PresignedUploadUrlResponse(
                 "https://upload.example.com/recording",
+                "PUT",
                 Map.of("Content-Type", "video/mp4"),
                 900,
                 Instant.parse("2026-04-23T13:00:00Z")
@@ -223,6 +234,16 @@ class LiveClassRecordingServiceImplTest {
         assertThat(session.getRecordingProgressPercent()).isEqualTo(100);
         assertThat(session.getRecordingStatusMessage()).isEqualTo("Recording is available for playback.");
         assertThat(session.getRecordingFailureReason()).isNull();
+        verify(fileMetadataService).upsert(
+                anyLong(),
+                anyLong(),
+                anyLong(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyLong(),
+                any(Instant.class));
         verify(emailNotificationService).notifyRecordingAvailable(session, recording, List.of(student));
     }
 

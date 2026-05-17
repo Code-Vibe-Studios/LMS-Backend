@@ -148,6 +148,7 @@ class CourseContentIntegrationTest {
         when(storageService.generatePresignedUploadUrl(anyString(), anyString()))
                 .thenAnswer(invocation -> new PresignedUploadUrlResponse(
                         "https://upload.example.com/" + invocation.getArgument(0, String.class),
+                        "PUT",
                         Map.of("Content-Type", invocation.getArgument(1, String.class)),
                         900,
                         Instant.parse("2026-04-04T10:15:30Z")
@@ -155,6 +156,8 @@ class CourseContentIntegrationTest {
         when(storageService.generatePresignedDownloadUrl(anyString(), anyString()))
                 .thenAnswer(invocation -> new PresignedDownloadUrlResponse(
                         "https://download.example.com/" + invocation.getArgument(0, String.class),
+                        "GET",
+                        Map.of(),
                         300,
                         Instant.parse("2026-04-04T10:20:30Z")
                 ));

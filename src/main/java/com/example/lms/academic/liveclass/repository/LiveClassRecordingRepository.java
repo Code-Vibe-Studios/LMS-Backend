@@ -28,6 +28,19 @@ public interface LiveClassRecordingRepository extends JpaRepository<LiveClassRec
             select r
             from LiveClassRecording r
             join fetch r.session s
+            join fetch s.course c
+            join fetch s.batch b
+            where r.id = :recordingId
+              and (r.instituteId = :instituteId or (r.instituteId is null and s.institute.id = :instituteId))
+            """)
+    Optional<LiveClassRecording> findByIdAndInstituteId(
+            @Param("recordingId") Long recordingId,
+            @Param("instituteId") Long instituteId);
+
+    @Query("""
+            select r
+            from LiveClassRecording r
+            join fetch r.session s
             join fetch s.institute i
             join fetch s.course c
             join fetch s.batch b

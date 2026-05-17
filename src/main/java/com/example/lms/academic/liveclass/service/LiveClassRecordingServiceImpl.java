@@ -23,6 +23,8 @@ import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.security.service.AuthenticatedUser;
 import com.example.lms.storage.dto.PresignedUploadUrlResponse;
 import com.example.lms.storage.dto.StorageObjectMetadata;
+import com.example.lms.storage.service.FileMetadataService;
+import com.example.lms.storage.service.StorageObjectKeyValidator;
 import com.example.lms.storage.service.StorageService;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +52,8 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
     private final LiveClassAuthorizationService authorizationService;
     private final LiveClassMapper liveClassMapper;
     private final StorageService storageService;
+    private final FileMetadataService fileMetadataService;
+    private final StorageObjectKeyValidator storageObjectKeyValidator;
     private final JitsiRecordingSupportService jitsiRecordingSupportService;
     private final EmailNotificationService emailNotificationService;
 
@@ -96,6 +100,12 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
                 session.getBatch().getId(),
                 session.getId(),
                 fileName);
+        storageObjectKeyValidator.validateRecordingKey(
+                objectKey,
+                session.getInstitute().getId(),
+                session.getCourse().getId(),
+                session.getBatch().getId(),
+                session.getId());
         PresignedUploadUrlResponse upload = storageService.generatePresignedUploadUrl(objectKey, mimeType);
 
         session.setRecordingStatus(LiveClassRecordingStatus.PROCESSING);
@@ -170,6 +180,20 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
         }
 
         String objectKey = request.objectKey().trim();
+        if (objectKey.startsWith("institutes/")) {
+            storageObjectKeyValidator.validateRecordingKey(
+                    objectKey,
+                    session.getInstitute().getId(),
+                    session.getCourse().getId(),
+                    session.getBatch().getId(),
+                    session.getId());
+        } else {
+            log.warn(
+                    "Recording finalize received legacy object key format without institute path sessionId={} roomName={} objectKey={}",
+                    session.getId(),
+                    session.getRoomName(),
+                    objectKey);
+        }
         StorageObjectMetadata metadata;
         try {
             metadata = storageService.headObject(objectKey);
@@ -209,6 +233,16 @@ public class LiveClassRecordingServiceImpl implements LiveClassRecordingService 
         recording.setVisibleToStudents(true);
 
         LiveClassRecording savedRecording = liveClassRecordingRepository.save(recording);
+        fileMetadataService.upsert(
+                session.getInstitute().getId(),
+                session.getCourse().getId(),
+                session.getBatch().getId(),
+                session.getHostTeacher().getId(),
+                savedRecording.getOriginalFileName(),
+                savedRecording.getObjectKey(),
+                savedRecording.getMimeType(),
+                savedRecording.getSizeBytes(),
+                savedRecording.getAvailableAt());
         session.setRecordingStatus(LiveClassRecordingStatus.AVAILABLE);
         session.setRecordingEstimatedAvailableAt(null);
         session.setRecordingProgressPercent(100);
