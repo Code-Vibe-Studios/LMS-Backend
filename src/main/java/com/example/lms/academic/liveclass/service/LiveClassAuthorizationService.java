@@ -32,8 +32,8 @@ public class LiveClassAuthorizationService {
     private final UserRepository userRepository;
 
     public void requireInstituteAdmin(AuthenticatedUser currentUser) {
-        if (currentUser.role() != RoleType.INSTITUTE_ADMIN) {
-            throw new ForbiddenOperationException("Only institute admins can perform this action");
+        if (currentUser.role() != RoleType.INSTITUTE_ADMIN && currentUser.role() != RoleType.MANAGER) {
+            throw new ForbiddenOperationException("Only institute admins or managers can perform this action");
         }
     }
 
@@ -61,6 +61,16 @@ public class LiveClassAuthorizationService {
 
     public User getInstituteAdmin(Long instituteId, Long userId) {
         return getUserByRole(instituteId, userId, RoleType.INSTITUTE_ADMIN, "Institute admin not found");
+    }
+
+    public User getInstituteOperator(Long instituteId, Long userId, RoleType role) {
+        if (role == RoleType.INSTITUTE_ADMIN) {
+            return getInstituteAdmin(instituteId, userId);
+        }
+        if (role == RoleType.MANAGER) {
+            return getUserByRole(instituteId, userId, RoleType.MANAGER, "Manager not found");
+        }
+        throw new ForbiddenOperationException("Only institute admins or managers can perform this action");
     }
 
     public User getTeacher(Long instituteId, Long userId) {

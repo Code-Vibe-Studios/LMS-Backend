@@ -290,9 +290,9 @@ public class BatchMembershipService {
 
     private Long requireInstituteAdmin(AuthenticatedUser currentUser) {
         if (currentUser == null
-                || currentUser.role() != RoleType.INSTITUTE_ADMIN
+                || (currentUser.role() != RoleType.INSTITUTE_ADMIN && currentUser.role() != RoleType.MANAGER)
                 || currentUser.instituteId() == null) {
-            throw new ForbiddenOperationException("Only institute admins can manage batch membership");
+            throw new ForbiddenOperationException("Only institute admins or managers can manage batch membership");
         }
         return currentUser.instituteId();
     }

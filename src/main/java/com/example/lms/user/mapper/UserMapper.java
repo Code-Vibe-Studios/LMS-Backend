@@ -4,6 +4,7 @@ import com.example.lms.common.enums.RoleType;
 import com.example.lms.institute.entity.Institute;
 import com.example.lms.institute.mapper.InstituteMapper;
 import com.example.lms.user.dto.CreateInstituteAdminRequest;
+import com.example.lms.user.dto.CreateManagerRequest;
 import com.example.lms.user.dto.CreateStudentRequest;
 import com.example.lms.user.dto.CreateTeacherRequest;
 import com.example.lms.user.dto.UserResponse;
@@ -43,6 +44,19 @@ public class UserMapper {
                 request.status(),
                 institute,
                 RoleType.TEACHER
+        );
+    }
+
+    public User toManager(CreateManagerRequest request, Institute institute, String encodedPassword) {
+        return buildInstituteUser(
+                request.firstName(),
+                request.lastName(),
+                request.email(),
+                request.phone(),
+                encodedPassword,
+                request.status(),
+                institute,
+                RoleType.MANAGER
         );
     }
 

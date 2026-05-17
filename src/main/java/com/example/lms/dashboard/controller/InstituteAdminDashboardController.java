@@ -22,7 +22,7 @@ public class InstituteAdminDashboardController {
 
     @Operation(summary = "Fetch institute admin dashboard")
     @GetMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> dashboard(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
         return ApiResponse.success(
                 "Dashboard fetched successfully",
@@ -30,4 +30,3 @@ public class InstituteAdminDashboardController {
         );
     }
 }
-

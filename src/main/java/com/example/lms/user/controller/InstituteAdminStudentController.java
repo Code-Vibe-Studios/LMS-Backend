@@ -30,7 +30,7 @@ public class InstituteAdminStudentController {
 
     @Operation(summary = "Create student")
     @PostMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ResponseEntity<ApiResponse<?>> createStudent(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody CreateStudentRequest request) {
@@ -43,7 +43,7 @@ public class InstituteAdminStudentController {
 
     @Operation(summary = "List students")
     @GetMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getStudents(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
         return ApiResponse.success(
                 "Students fetched successfully",

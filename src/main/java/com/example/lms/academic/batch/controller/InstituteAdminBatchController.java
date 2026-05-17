@@ -30,7 +30,7 @@ public class InstituteAdminBatchController {
 
     @Operation(summary = "Create batch")
     @PostMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ResponseEntity<ApiResponse<?>> createBatch(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody CreateBatchRequest request) {
@@ -43,7 +43,7 @@ public class InstituteAdminBatchController {
 
     @Operation(summary = "List batches")
     @GetMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getBatches(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
         return ApiResponse.success(
                 "Batches fetched successfully",

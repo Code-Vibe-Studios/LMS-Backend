@@ -37,7 +37,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "List assigned teachers for a batch")
     @GetMapping("/{batchId}/teachers")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getBatchTeachers(
             @PathVariable Long batchId,
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
@@ -49,7 +49,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "Add teachers to a batch")
     @PostMapping("/{batchId}/teachers")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> addTeachers(
             @PathVariable Long batchId,
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
@@ -62,7 +62,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "Replace teachers for a batch")
     @PutMapping("/{batchId}/teachers")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> replaceTeachers(
             @PathVariable Long batchId,
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
@@ -75,7 +75,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "Remove a teacher from a batch")
     @DeleteMapping("/{batchId}/teachers/{teacherId}")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> removeTeacher(
             @PathVariable Long batchId,
             @PathVariable Long teacherId,
@@ -88,7 +88,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "List assigned students for a batch")
     @GetMapping("/{batchId}/students")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getBatchStudents(
             @PathVariable Long batchId,
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
@@ -100,7 +100,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "Add students to a batch")
     @PostMapping("/{batchId}/students")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> addStudents(
             @PathVariable Long batchId,
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
@@ -113,7 +113,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "Replace students for a batch")
     @PutMapping("/{batchId}/students")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> replaceStudents(
             @PathVariable Long batchId,
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
@@ -126,7 +126,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "Remove a student from a batch")
     @DeleteMapping("/{batchId}/students/{studentId}")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> removeStudent(
             @PathVariable Long batchId,
             @PathVariable Long studentId,
@@ -139,7 +139,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "Replace teachers for a batch (legacy compatibility endpoint)")
     @PostMapping("/{batchId}/assign-teachers")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> assignTeachers(
             @PathVariable Long batchId,
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
@@ -153,7 +153,7 @@ public class InstituteAdminBatchMembershipController {
 
     @Operation(summary = "Replace students for a batch (legacy compatibility endpoint)")
     @PostMapping("/{batchId}/assign-students")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> assignStudents(
             @PathVariable Long batchId,
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
