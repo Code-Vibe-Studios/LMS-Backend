@@ -55,6 +55,11 @@ lms:
     enabled: ${LMS_EMAIL_ENABLED:true}
 
 app:
+  frontend-base-url: ${APP_FRONTEND_BASE_URL:https://lms.codevibestudios.com}
+  assessment-reminder-enabled: ${APP_ASSESSMENT_REMINDER_ENABLED:true}
+  assessment-result-email-enabled: ${APP_ASSESSMENT_RESULT_EMAIL_ENABLED:true}
+  assessment-reminder-before-start-minutes: ${APP_ASSESSMENT_REMINDER_BEFORE_START_MINUTES:60}
+  assessment-reminder-before-end-minutes: ${APP_ASSESSMENT_REMINDER_BEFORE_END_MINUTES:30}
   frontend:
     base-url: ${APP_FRONTEND_BASE_URL:https://lms.codevibestudios.com}
   cors:

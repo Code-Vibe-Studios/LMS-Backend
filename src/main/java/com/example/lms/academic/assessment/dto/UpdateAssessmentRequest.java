@@ -42,7 +42,11 @@ public record UpdateAssessmentRequest(
         Integer maxAttempts,
         Boolean allowLateSubmission,
         Boolean shuffleQuestions,
+        Boolean shuffleOptions,
         @NotNull(message = "Result publish mode is required")
-        ResultPublishMode resultPublishMode
+        ResultPublishMode resultPublishMode,
+        Boolean notifyStudentsOnScheduleChange,
+        @Size(max = 3000, message = "Schedule change email message must not exceed 3000 characters")
+        String scheduleChangeEmailMessage
 ) {
 }

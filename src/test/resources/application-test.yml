@@ -37,6 +37,11 @@ lms:
     enabled: false
 
 app:
+  frontend-base-url: https://lms.test.example.com
+  assessment-reminder-enabled: false
+  assessment-result-email-enabled: false
+  assessment-reminder-before-start-minutes: 60
+  assessment-reminder-before-end-minutes: 30
   frontend:
     base-url: https://lms.test.example.com
   cors:

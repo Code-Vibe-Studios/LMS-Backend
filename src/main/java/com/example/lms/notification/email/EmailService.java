@@ -27,8 +27,12 @@ public class EmailService {
     }
 
     public void sendEmail(String to, String subject, String body) {
+        sendEmailSafely(to, subject, body);
+    }
+
+    public boolean sendEmailSafely(String to, String subject, String body) {
         if (!shouldSend(to, subject)) {
-            return;
+            return false;
         }
 
         try {
@@ -41,14 +45,20 @@ public class EmailService {
             message.setText(body == null ? "" : body);
             mailSender.send(message);
             log.info("Email sent successfully to={} subject={}", to, subject);
+            return true;
         } catch (Exception exception) {
             log.error("Failed to send email to={} subject={}", to, subject, exception);
+            return false;
         }
     }
 
     public void sendHtmlEmail(String to, String subject, String htmlBody) {
+        sendHtmlEmailSafely(to, subject, htmlBody);
+    }
+
+    public boolean sendHtmlEmailSafely(String to, String subject, String htmlBody) {
         if (!shouldSend(to, subject)) {
-            return;
+            return false;
         }
 
         try {
@@ -62,8 +72,10 @@ public class EmailService {
             helper.setText(htmlBody == null ? "" : htmlBody, true);
             mailSender.send(message);
             log.info("HTML email sent successfully to={} subject={}", to, subject);
+            return true;
         } catch (Exception exception) {
             log.error("Failed to send HTML email to={} subject={}", to, subject, exception);
+            return false;
         }
     }
 

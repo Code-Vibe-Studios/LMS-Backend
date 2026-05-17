@@ -1,0 +1,11 @@
+package com.example.lms.academic.assessment.enums;
+
+public enum EmailNotificationType {
+    ASSESSMENT_PUBLISHED,
+    ASSESSMENT_SCHEDULE_UPDATED,
+    ASSESSMENT_CLOSED,
+    ASSESSMENT_REMINDER,
+    ATTEMPT_SUBMITTED_TEACHER_NOTIFICATION,
+    RESULT_PUBLISHED,
+    MANUAL_EVALUATION_PENDING
+}

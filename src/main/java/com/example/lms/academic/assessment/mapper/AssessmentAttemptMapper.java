@@ -44,7 +44,7 @@ public class AssessmentAttemptMapper {
                 result != null ? result.getPercentage() : null,
                 result != null ? result.getResultStatus() : null,
                 result != null ? result.getEvaluationStatus() : null,
-                result != null && result.getPublishedAt() != null
+                result != null && (result.getPublishedAt() != null || result.isPublished())
         );
     }
 

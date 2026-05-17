@@ -18,6 +18,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.math.BigDecimal;
 import java.time.Instant;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -43,7 +44,8 @@ import lombok.Setter;
                 @Index(name = "idx_assessment_attempts_student_id", columnList = "student_id"),
                 @Index(name = "idx_assessment_attempts_batch_id", columnList = "batch_id"),
                 @Index(name = "idx_assessment_attempts_status", columnList = "status"),
-                @Index(name = "idx_assessment_attempts_assessment_student", columnList = "assessment_id,student_id")
+                @Index(name = "idx_assessment_attempts_assessment_student", columnList = "assessment_id,student_id"),
+                @Index(name = "idx_assessment_attempts_assessment_status", columnList = "assessment_id,status")
         }
 )
 public class AssessmentAttempt extends BaseEntity {
@@ -82,4 +84,15 @@ public class AssessmentAttempt extends BaseEntity {
 
     @Column(name = "time_spent_seconds", nullable = false)
     private Long timeSpentSeconds;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal score;
+
+    @Column(precision = 7, scale = 2)
+    private BigDecimal percentage;
+
+    private Boolean passed;
+
+    @Column(name = "time_taken_seconds")
+    private Long timeTakenSeconds;
 }

@@ -22,6 +22,16 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
             "student",
             "batch"
     })
+    Optional<AssessmentAttempt> findById(Long id);
+
+    @EntityGraph(attributePaths = {
+            "assessment",
+            "assessment.course",
+            "assessment.batch",
+            "assessment.createdByUser",
+            "student",
+            "batch"
+    })
     Optional<AssessmentAttempt> findByIdAndAssessment_Id(Long id, Long assessmentId);
 
     @EntityGraph(attributePaths = {
@@ -105,6 +115,18 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
     List<AssessmentAttempt> findStudentAttemptsForAssessmentIds(
             @Param("studentId") Long studentId,
             @Param("assessmentIds") Collection<Long> assessmentIds);
+
+    @Query("""
+            select distinct at.student.id
+            from AssessmentAttempt at
+            where at.assessment.id = :assessmentId
+              and at.status in :statuses
+            """)
+    List<Long> findSubmittedStudentIdsByAssessmentId(
+            @Param("assessmentId") Long assessmentId,
+            @Param("statuses") Collection<AssessmentAttemptStatus> statuses);
+
+    boolean existsByAssessment_IdAndStudent_IdAndStatus(Long assessmentId, Long studentId, AssessmentAttemptStatus status);
 
     @Query(
             value = """

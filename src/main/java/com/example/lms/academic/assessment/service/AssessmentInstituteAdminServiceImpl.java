@@ -16,6 +16,7 @@ import com.example.lms.academic.assessment.repository.AssessmentQuestionReposito
 import com.example.lms.academic.assessment.repository.AssessmentRepository;
 import com.example.lms.academic.assessment.repository.AssessmentResultRepository;
 import com.example.lms.academic.batch.entity.Batch;
+import com.example.lms.academic.batch.repository.BatchStudentRepository;
 import com.example.lms.academic.course.entity.Course;
 import com.example.lms.security.service.AuthenticatedUser;
 import java.math.BigDecimal;
@@ -37,6 +38,7 @@ public class AssessmentInstituteAdminServiceImpl implements AssessmentInstituteA
     private final AssessmentQuestionRepository assessmentQuestionRepository;
     private final AssessmentAttemptRepository assessmentAttemptRepository;
     private final AssessmentResultRepository assessmentResultRepository;
+    private final BatchStudentRepository batchStudentRepository;
     private final AssessmentAuthorizationService authorizationService;
     private final AssessmentResultMapper assessmentResultMapper;
 
@@ -45,12 +47,14 @@ public class AssessmentInstituteAdminServiceImpl implements AssessmentInstituteA
             AssessmentQuestionRepository assessmentQuestionRepository,
             AssessmentAttemptRepository assessmentAttemptRepository,
             AssessmentResultRepository assessmentResultRepository,
+            BatchStudentRepository batchStudentRepository,
             AssessmentAuthorizationService authorizationService,
             AssessmentResultMapper assessmentResultMapper) {
         this.assessmentRepository = assessmentRepository;
         this.assessmentQuestionRepository = assessmentQuestionRepository;
         this.assessmentAttemptRepository = assessmentAttemptRepository;
         this.assessmentResultRepository = assessmentResultRepository;
+        this.batchStudentRepository = batchStudentRepository;
         this.authorizationService = authorizationService;
         this.assessmentResultMapper = assessmentResultMapper;
     }
@@ -83,7 +87,14 @@ public class AssessmentInstituteAdminServiceImpl implements AssessmentInstituteA
         Map<Long, Long> questionCountByAssessmentId = countMap(assessmentQuestionRepository.countByAssessmentIds(assessmentIds));
         Map<Long, Long> submissionCountByAssessmentId = countMap(assessmentAttemptRepository.countByAssessmentIdsAndStatusIn(
                 assessmentIds,
-                List.of(AssessmentAttemptStatus.SUBMITTED, AssessmentAttemptStatus.AUTO_SUBMITTED, AssessmentAttemptStatus.EVALUATED)));
+                List.of(
+                        AssessmentAttemptStatus.SUBMITTED,
+                        AssessmentAttemptStatus.AUTO_SUBMITTED,
+                        AssessmentAttemptStatus.EVALUATED,
+                        AssessmentAttemptStatus.AUTO_EVALUATED,
+                        AssessmentAttemptStatus.MANUAL_EVALUATION_PENDING,
+                        AssessmentAttemptStatus.MANUALLY_EVALUATED,
+                        AssessmentAttemptStatus.RESULT_PUBLISHED)));
         Map<Long, Long> evaluatedCountByAssessmentId = countMap(assessmentResultRepository.countByAssessmentIdsAndEvaluationStatus(
                 assessmentIds,
                 AssessmentEvaluationStatus.EVALUATED));
@@ -161,19 +172,29 @@ public class AssessmentInstituteAdminServiceImpl implements AssessmentInstituteA
         Assessment assessment = authorizationService.getInstituteAssessment(currentUser.instituteId(), assessmentId);
 
         long questionCount = assessmentQuestionRepository.countByAssessment_Id(assessmentId);
-        long totalAttempts = assessmentAttemptRepository.countByAssessment_Id(assessmentId);
-        long inProgressCount = assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.IN_PROGRESS);
-        long submittedCount = assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.SUBMITTED);
-        long autoSubmittedCount = assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.AUTO_SUBMITTED);
-        long uniqueStudentsAttempted = assessmentAttemptRepository.countDistinctStudentsByAssessmentId(assessmentId);
+        long assignedStudentCount = batchStudentRepository.findStudentsByBatchIdAndInstituteId(
+                assessment.getBatch().getId(),
+                assessment.getInstitute().getId()).size();
+        long attemptedCount = assessmentAttemptRepository.countDistinctStudentsByAssessmentId(assessmentId);
+        long submittedCount = assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.SUBMITTED)
+                + assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.AUTO_SUBMITTED)
+                + assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.AUTO_EVALUATED)
+                + assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.MANUAL_EVALUATION_PENDING)
+                + assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.MANUALLY_EVALUATED)
+                + assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.RESULT_PUBLISHED)
+                + assessmentAttemptRepository.countByAssessment_IdAndStatus(assessmentId, AssessmentAttemptStatus.EVALUATED);
         long evaluatedCount = assessmentResultRepository.countByAssessment_IdAndEvaluationStatus(assessmentId, AssessmentEvaluationStatus.EVALUATED);
         long pendingEvaluationCount = assessmentResultRepository.countByAssessment_IdAndEvaluationStatus(assessmentId, AssessmentEvaluationStatus.PENDING)
                 + assessmentResultRepository.countByAssessment_IdAndEvaluationStatus(assessmentId, AssessmentEvaluationStatus.PARTIALLY_EVALUATED);
-        long publishedResultCount = assessmentResultRepository.countByAssessment_IdAndPublishedAtIsNotNull(assessmentId);
         long passCount = assessmentResultRepository.countByAssessment_IdAndResultStatus(assessmentId, AssessmentResultStatus.PASS);
         long failCount = assessmentResultRepository.countByAssessment_IdAndResultStatus(assessmentId, AssessmentResultStatus.FAIL);
 
         Object[] scoreSummary = assessmentResultRepository.summarizeScores(assessmentId, AssessmentEvaluationStatus.EVALUATED);
+        BigDecimal passPercentage = attemptedCount == 0
+                ? BigDecimal.ZERO
+                : BigDecimal.valueOf(passCount)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(attemptedCount), 2, RoundingMode.HALF_UP);
 
         return new AssessmentAnalyticsResponse(
                 assessment.getId(),
@@ -187,19 +208,17 @@ public class AssessmentInstituteAdminServiceImpl implements AssessmentInstituteA
                 assessment.getCreatedByUser().getId(),
                 fullName(assessment.getCreatedByUser().getFirstName(), assessment.getCreatedByUser().getLastName()),
                 questionCount,
-                totalAttempts,
-                inProgressCount,
+                assignedStudentCount,
+                attemptedCount,
                 submittedCount,
-                autoSubmittedCount,
-                uniqueStudentsAttempted,
-                evaluatedCount,
                 pendingEvaluationCount,
-                publishedResultCount,
-                passCount,
-                failCount,
+                evaluatedCount,
                 toBigDecimal(scoreSummary[0]),
                 toBigDecimal(scoreSummary[1]),
                 toBigDecimal(scoreSummary[2]),
+                passCount,
+                failCount,
+                passPercentage,
                 assessment.getStartAt(),
                 assessment.getEndAt()
         );

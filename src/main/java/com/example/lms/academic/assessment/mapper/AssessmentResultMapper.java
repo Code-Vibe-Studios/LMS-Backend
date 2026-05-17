@@ -22,6 +22,9 @@ public class AssessmentResultMapper {
                 .filter(feedback -> feedback != null && !feedback.isBlank())
                 .findFirst()
                 .orElse(null);
+        if (feedbackSummary == null && result != null && result.getOverallFeedback() != null && !result.getOverallFeedback().isBlank()) {
+            feedbackSummary = result.getOverallFeedback().trim();
+        }
 
         return new AssessmentResultResponse(
                 assessment.getId(),

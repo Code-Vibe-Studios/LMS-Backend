@@ -3,6 +3,7 @@ package com.example.lms.academic.assessment.service;
 import com.example.lms.academic.assessment.dto.AssessmentAttemptDetailResponse;
 import com.example.lms.academic.assessment.dto.AssessmentResultResponse;
 import com.example.lms.academic.assessment.dto.PageResponse;
+import com.example.lms.academic.assessment.dto.SaveAnswerRequest;
 import com.example.lms.academic.assessment.dto.SaveAssessmentAnswersRequest;
 import com.example.lms.academic.assessment.dto.StudentAssessmentDetailResponse;
 import com.example.lms.academic.assessment.dto.StudentAssessmentSummaryResponse;
@@ -28,10 +29,19 @@ public interface AssessmentStudentService {
             Long assessmentId,
             SaveAssessmentAnswersRequest request);
 
+    AssessmentAttemptDetailResponse saveAnswer(
+            AuthenticatedUser currentUser,
+            Long attemptId,
+            SaveAnswerRequest request);
+
     AssessmentAttemptDetailResponse submitAssessment(
             AuthenticatedUser currentUser,
             Long assessmentId,
             SubmitAssessmentRequest request);
+
+    AssessmentAttemptDetailResponse submitAttempt(
+            AuthenticatedUser currentUser,
+            Long attemptId);
 
     AssessmentAttemptDetailResponse getAttempt(
             AuthenticatedUser currentUser,
@@ -39,4 +49,6 @@ public interface AssessmentStudentService {
             Long attemptId);
 
     AssessmentResultResponse getResult(AuthenticatedUser currentUser, Long assessmentId);
+
+    AssessmentResultResponse getResultByAttempt(AuthenticatedUser currentUser, Long attemptId);
 }

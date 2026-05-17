@@ -42,7 +42,8 @@ import lombok.Setter;
                 @Index(name = "idx_assessment_results_student_id", columnList = "student_id"),
                 @Index(name = "idx_assessment_results_evaluation_status", columnList = "evaluation_status"),
                 @Index(name = "idx_assessment_results_result_status", columnList = "result_status"),
-                @Index(name = "idx_assessment_results_published_at", columnList = "published_at")
+                @Index(name = "idx_assessment_results_published_at", columnList = "published_at"),
+                @Index(name = "idx_assessment_results_assessment_student", columnList = "assessment_id,student_id")
         }
 )
 public class AssessmentResult extends BaseEntity {
@@ -80,10 +81,26 @@ public class AssessmentResult extends BaseEntity {
     @Column(name = "evaluation_status", nullable = false, length = 30)
     private AssessmentEvaluationStatus evaluationStatus;
 
+    @Column(length = 20)
+    private String grade;
+
+    @Column(name = "passed")
+    private Boolean passed;
+
+    @Column(name = "published", nullable = false)
+    private boolean published;
+
     @Column(name = "published_at")
     private Instant publishedAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "evaluated_by", foreignKey = @ForeignKey(name = "fk_assessment_results_evaluated_by"))
     private User evaluatedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "published_by_user_id", foreignKey = @ForeignKey(name = "fk_assessment_results_published_by_user"))
+    private User publishedByUser;
+
+    @Column(name = "overall_feedback", columnDefinition = "TEXT")
+    private String overallFeedback;
 }

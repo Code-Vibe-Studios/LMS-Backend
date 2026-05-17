@@ -13,6 +13,11 @@ public final class EmailSubjectConstants {
     public static final String RECORDING_AVAILABLE = "Live Class Recording Available";
     public static final String ASSESSMENT_PUBLISHED = "New Assessment Published";
     public static final String ASSESSMENT_RESULT_PUBLISHED = "Assessment Result Published";
+    public static final String ASSESSMENT_SCHEDULE_UPDATED = "Assessment Schedule Updated";
+    public static final String ASSESSMENT_CLOSED = "Assessment Closed";
+    public static final String ASSESSMENT_REMINDER = "Assessment Reminder";
+    public static final String MANUAL_EVALUATION_PENDING = "Manual Evaluation Pending";
+    public static final String BULK_RESULTS_PUBLISHED = "Assessment Results Published";
 
     private EmailSubjectConstants() {
     }

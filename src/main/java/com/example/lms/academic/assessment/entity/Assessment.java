@@ -44,7 +44,9 @@ import lombok.Setter;
                 @Index(name = "idx_assessments_created_by_user_id", columnList = "created_by_user_id"),
                 @Index(name = "idx_assessments_status", columnList = "status"),
                 @Index(name = "idx_assessments_institute_status_start_at", columnList = "institute_id,status,start_at"),
-                @Index(name = "idx_assessments_start_end_at", columnList = "start_at,end_at")
+                @Index(name = "idx_assessments_start_end_at", columnList = "start_at,end_at"),
+                @Index(name = "idx_assessments_institute_batch_status", columnList = "institute_id,batch_id,status"),
+                @Index(name = "idx_assessments_institute_course_status", columnList = "institute_id,course_id,status")
         }
 )
 public class Assessment extends BaseEntity {
@@ -105,6 +107,9 @@ public class Assessment extends BaseEntity {
 
     @Column(name = "shuffle_questions", nullable = false)
     private boolean shuffleQuestions;
+
+    @Column(name = "shuffle_options", nullable = false)
+    private boolean shuffleOptions;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "result_publish_mode", nullable = false, length = 30)

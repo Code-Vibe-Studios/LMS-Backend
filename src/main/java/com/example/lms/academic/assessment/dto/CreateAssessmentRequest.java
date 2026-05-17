@@ -2,6 +2,7 @@ package com.example.lms.academic.assessment.dto;
 
 import com.example.lms.academic.assessment.enums.AssessmentType;
 import com.example.lms.academic.assessment.enums.ResultPublishMode;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -9,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 public record CreateAssessmentRequest(
         @NotBlank(message = "Title is required")
@@ -42,7 +44,10 @@ public record CreateAssessmentRequest(
         Integer maxAttempts,
         Boolean allowLateSubmission,
         Boolean shuffleQuestions,
+        Boolean shuffleOptions,
         @NotNull(message = "Result publish mode is required")
-        ResultPublishMode resultPublishMode
+        ResultPublishMode resultPublishMode,
+        @Valid
+        List<CreateAssessmentQuestionRequest> questions
 ) {
 }

@@ -14,10 +14,11 @@ import com.example.lms.academic.assessment.enums.AssessmentAttemptStatus;
 import com.example.lms.academic.assessment.enums.AssessmentEvaluationStatus;
 import com.example.lms.academic.assessment.enums.AssessmentQuestionType;
 import com.example.lms.academic.assessment.enums.AssessmentResultStatus;
+import com.example.lms.academic.assessment.email.AssessmentEmailNotificationService;
 import com.example.lms.academic.assessment.enums.ResultPublishMode;
+import com.example.lms.academic.assessment.repository.AssessmentAttemptRepository;
 import com.example.lms.academic.assessment.repository.AssessmentResultRepository;
 import com.example.lms.academic.assessment.service.AssessmentResultServiceImpl;
-import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.user.repository.UserRepository;
 import java.math.BigDecimal;
 import java.util.List;
@@ -35,10 +36,13 @@ class AssessmentResultServiceImplTest {
     private AssessmentResultRepository assessmentResultRepository;
 
     @Mock
+    private AssessmentAttemptRepository assessmentAttemptRepository;
+
+    @Mock
     private UserRepository userRepository;
 
     @Mock
-    private EmailNotificationService emailNotificationService;
+    private AssessmentEmailNotificationService assessmentEmailNotificationService;
 
     @InjectMocks
     private AssessmentResultServiceImpl assessmentResultService;
@@ -61,14 +65,16 @@ class AssessmentResultServiceImplTest {
 
         when(assessmentResultRepository.findByAttempt_Id(10L)).thenReturn(Optional.empty());
         when(assessmentResultRepository.save(any(AssessmentResult.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(assessmentAttemptRepository.save(any(AssessmentAttempt.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         AssessmentResult result = assessmentResultService.recalculateResult(attempt, List.of(answer), null);
 
         assertThat(result.getEvaluationStatus()).isEqualTo(AssessmentEvaluationStatus.EVALUATED);
         assertThat(result.getResultStatus()).isEqualTo(AssessmentResultStatus.PASS);
         assertThat(result.getPublishedAt()).isNotNull();
-        assertThat(attempt.getStatus()).isEqualTo(AssessmentAttemptStatus.EVALUATED);
-        verify(emailNotificationService).notifyAssessmentResultPublished(result);
+        assertThat(result.isPublished()).isTrue();
+        assertThat(attempt.getStatus()).isEqualTo(AssessmentAttemptStatus.RESULT_PUBLISHED);
+        verify(assessmentEmailNotificationService).notifyResultPublished(result, null, true);
     }
 
     @Test
@@ -89,12 +95,15 @@ class AssessmentResultServiceImplTest {
 
         when(assessmentResultRepository.findByAttempt_Id(20L)).thenReturn(Optional.empty());
         when(assessmentResultRepository.save(any(AssessmentResult.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(assessmentAttemptRepository.save(any(AssessmentAttempt.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         AssessmentResult result = assessmentResultService.recalculateResult(attempt, List.of(answer), null);
 
         assertThat(result.getEvaluationStatus()).isEqualTo(AssessmentEvaluationStatus.EVALUATED);
         assertThat(result.getPublishedAt()).isNull();
+        assertThat(result.isPublished()).isFalse();
         assertThat(result.getPercentage()).isEqualByComparingTo("80.00");
+        assertThat(attempt.getStatus()).isEqualTo(AssessmentAttemptStatus.MANUALLY_EVALUATED);
     }
 
     private Assessment assessment(ResultPublishMode publishMode) {
