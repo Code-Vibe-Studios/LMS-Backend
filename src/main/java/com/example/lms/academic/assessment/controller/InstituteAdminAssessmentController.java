@@ -93,4 +93,29 @@ public class InstituteAdminAssessmentController {
                 "Assessment analytics fetched successfully",
                 assessmentInstituteAdminService.getAnalytics(authenticatedUser, assessmentId));
     }
+
+    @Operation(summary = "Get institute assessment analytics summary")
+    @GetMapping("/analytics")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
+    public ApiResponse<?> getAnalyticsSummary(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @RequestParam(required = false) Long courseId,
+            @RequestParam(required = false) Long batchId,
+            @RequestParam(required = false) Long teacherId,
+            @RequestParam(required = false) AssessmentStatus status,
+            @RequestParam(required = false) String title,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ApiResponse.success(
+                "Institute assessment analytics fetched successfully",
+                assessmentInstituteAdminService.getOverview(
+                        authenticatedUser,
+                        courseId,
+                        batchId,
+                        teacherId,
+                        status,
+                        title,
+                        page,
+                        size));
+    }
 }

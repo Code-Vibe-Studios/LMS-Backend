@@ -28,6 +28,7 @@ public record TeacherAssessmentDetailResponse(
         Integer maxAttempts,
         boolean allowLateSubmission,
         boolean shuffleQuestions,
+        boolean shuffleOptions,
         ResultPublishMode resultPublishMode,
         AssessmentStatus status,
         long questionCount,

@@ -3,11 +3,13 @@ package com.example.lms.academic.assessment.service;
 import com.example.lms.academic.assessment.dto.AssessmentAttemptDetailResponse;
 import com.example.lms.academic.assessment.dto.AssessmentResultResponse;
 import com.example.lms.academic.assessment.dto.PageResponse;
+import com.example.lms.academic.assessment.dto.SaveAnswerRequest;
 import com.example.lms.academic.assessment.dto.SaveAssessmentAnswersRequest;
 import com.example.lms.academic.assessment.dto.StudentAssessmentDetailResponse;
 import com.example.lms.academic.assessment.dto.StudentAssessmentSummaryResponse;
 import com.example.lms.academic.assessment.dto.StudentQuestionAnswerRequest;
 import com.example.lms.academic.assessment.dto.SubmitAssessmentRequest;
+import com.example.lms.academic.assessment.email.AssessmentEmailNotificationService;
 import com.example.lms.academic.assessment.entity.Assessment;
 import com.example.lms.academic.assessment.entity.AssessmentAnswer;
 import com.example.lms.academic.assessment.entity.AssessmentAnswerOption;
@@ -29,11 +31,13 @@ import com.example.lms.academic.assessment.repository.AssessmentRepository;
 import com.example.lms.academic.assessment.repository.AssessmentResultRepository;
 import com.example.lms.academic.assessment.validator.AssessmentValidator;
 import com.example.lms.academic.batch.entity.Batch;
+import com.example.lms.academic.batch.repository.BatchTeacherRepository;
 import com.example.lms.academic.course.entity.Course;
 import com.example.lms.common.exception.BusinessRuleException;
 import com.example.lms.common.exception.ResourceNotFoundException;
 import com.example.lms.common.exception.ValidationException;
 import com.example.lms.security.service.AuthenticatedUser;
+import com.example.lms.user.entity.User;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -67,6 +71,8 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
     private final AssessmentAutoEvaluationService autoEvaluationService;
     private final AssessmentResultService assessmentResultService;
     private final AssessmentTimeCalculator timeCalculator;
+    private final BatchTeacherRepository batchTeacherRepository;
+    private final AssessmentEmailNotificationService assessmentEmailNotificationService;
 
     public AssessmentStudentServiceImpl(
             AssessmentRepository assessmentRepository,
@@ -81,7 +87,9 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
             AssessmentAuthorizationService authorizationService,
             AssessmentAutoEvaluationService autoEvaluationService,
             AssessmentResultService assessmentResultService,
-            AssessmentTimeCalculator timeCalculator) {
+            AssessmentTimeCalculator timeCalculator,
+            BatchTeacherRepository batchTeacherRepository,
+            AssessmentEmailNotificationService assessmentEmailNotificationService) {
         this.assessmentRepository = assessmentRepository;
         this.assessmentQuestionRepository = assessmentQuestionRepository;
         this.assessmentAttemptRepository = assessmentAttemptRepository;
@@ -95,6 +103,8 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
         this.autoEvaluationService = autoEvaluationService;
         this.assessmentResultService = assessmentResultService;
         this.timeCalculator = timeCalculator;
+        this.batchTeacherRepository = batchTeacherRepository;
+        this.assessmentEmailNotificationService = assessmentEmailNotificationService;
     }
 
     @Override
@@ -150,7 +160,7 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
                                     canAttempt,
                                     latestAttempt != null ? latestAttempt.getId() : null,
                                     latestAttempt != null ? latestAttempt.getStatus() : null,
-                                    latestResult != null && latestResult.getPublishedAt() != null);
+                                    latestResult != null && (latestResult.getPublishedAt() != null || latestResult.isPublished()));
                         })
                         .toList(),
                 result.getNumber(),
@@ -287,6 +297,24 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
     }
 
     @Override
+    public AssessmentAttemptDetailResponse saveAnswer(
+            AuthenticatedUser currentUser,
+            Long attemptId,
+            SaveAnswerRequest request) {
+        AssessmentAttempt attempt = assessmentAttemptRepository.findById(attemptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assessment attempt not found"));
+        StudentQuestionAnswerRequest answerRequest = new StudentQuestionAnswerRequest(
+                request.questionId(),
+                request.answerText(),
+                request.textAnswer(),
+                request.selectedOptionIds());
+        return saveAnswers(
+                currentUser,
+                attempt.getAssessment().getId(),
+                new SaveAssessmentAnswersRequest(attemptId, List.of(answerRequest)));
+    }
+
+    @Override
     public AssessmentAttemptDetailResponse submitAssessment(
             AuthenticatedUser currentUser,
             Long assessmentId,
@@ -308,6 +336,16 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
                     timeCalculator.isExpired(attempt.getAssessment(), attempt, now));
         }
         return buildAttemptDetail(attempt, now);
+    }
+
+    @Override
+    public AssessmentAttemptDetailResponse submitAttempt(AuthenticatedUser currentUser, Long attemptId) {
+        AssessmentAttempt attempt = assessmentAttemptRepository.findById(attemptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assessment attempt not found"));
+        return submitAssessment(
+                currentUser,
+                attempt.getAssessment().getId(),
+                new SubmitAssessmentRequest(attemptId));
     }
 
     @Override
@@ -337,12 +375,31 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
                         assessmentId,
                         currentUser.id())
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment result not found"));
-        if (result.getPublishedAt() == null) {
+        if (result.getPublishedAt() == null && !result.isPublished()) {
             throw new BusinessRuleException("Result is not yet published");
         }
 
         List<AssessmentAnswer> answers = assessmentAnswerRepository.findDetailedByAttemptId(result.getAttempt().getId());
         return assessmentResultMapper.toStudentResultResponse(assessment, result, answers);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AssessmentResultResponse getResultByAttempt(AuthenticatedUser currentUser, Long attemptId) {
+        authorizationService.requireStudent(currentUser);
+        AssessmentAttempt attempt = assessmentAttemptRepository.findById(attemptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assessment attempt not found"));
+        if (!attempt.getStudent().getId().equals(currentUser.id())
+                || !attempt.getAssessment().getInstitute().getId().equals(currentUser.instituteId())) {
+            throw new BusinessRuleException("Assessment attempt does not belong to you");
+        }
+        AssessmentResult result = assessmentResultRepository.findByAttempt_Id(attemptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assessment result not found"));
+        if (result.getPublishedAt() == null && !result.isPublished()) {
+            throw new BusinessRuleException("Result is not yet published");
+        }
+        List<AssessmentAnswer> answers = assessmentAnswerRepository.findDetailedByAttemptId(attemptId);
+        return assessmentResultMapper.toStudentResultResponse(attempt.getAssessment(), result, answers);
     }
 
     private void applyAnswerUpdate(
@@ -351,6 +408,8 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
             StudentQuestionAnswerRequest request) {
         answer.setAwardedMarks(null);
         answer.setEvaluatorFeedback(null);
+        answer.setEvaluatedByUser(null);
+        answer.setEvaluatedAt(null);
         answer.setCorrectnessStatus(AssessmentAnswerCorrectnessStatus.PENDING);
 
         if (question.getQuestionType() == AssessmentQuestionType.SINGLE_CHOICE
@@ -407,20 +466,46 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
         List<AssessmentAnswer> answers = assessmentAnswerRepository.findDetailedByAttemptId(attempt.getId());
         attempt.setSubmittedAt(submittedAt);
         attempt.setAutoSubmitted(autoSubmitted);
-        attempt.setStatus(autoSubmitted ? AssessmentAttemptStatus.AUTO_SUBMITTED : AssessmentAttemptStatus.SUBMITTED);
-        attempt.setTimeSpentSeconds(Math.max(Duration.between(attempt.getStartedAt(), submittedAt).getSeconds(), 0L));
+        attempt.setStatus(AssessmentAttemptStatus.SUBMITTED);
+        long timeTakenSeconds = Math.max(Duration.between(attempt.getStartedAt(), submittedAt).getSeconds(), 0L);
+        attempt.setTimeSpentSeconds(timeTakenSeconds);
+        attempt.setTimeTakenSeconds(timeTakenSeconds);
 
         autoEvaluationService.evaluateAnswers(attempt, answers);
         assessmentAnswerRepository.saveAll(answers);
-        assessmentResultService.recalculateResult(attempt, answers, null);
+        boolean manualEvaluationPending = answers.stream()
+                .anyMatch(answer -> answer.getCorrectnessStatus() == AssessmentAnswerCorrectnessStatus.PENDING);
+        attempt.setStatus(manualEvaluationPending
+                ? AssessmentAttemptStatus.MANUAL_EVALUATION_PENDING
+                : AssessmentAttemptStatus.AUTO_EVALUATED);
+
+        AssessmentResult result = assessmentResultService.recalculateResult(attempt, answers, null);
+        if (result != null) {
+            attempt.setScore(result.getObtainedMarks());
+            attempt.setPercentage(result.getPercentage());
+            attempt.setPassed(result.getPassed());
+            if (result.getPublishedAt() != null || result.isPublished()) {
+                attempt.setStatus(AssessmentAttemptStatus.RESULT_PUBLISHED);
+            }
+        }
         assessmentAttemptRepository.save(attempt);
+
+        if (manualEvaluationPending) {
+            List<User> teachers = batchTeacherRepository.findTeachersByBatchIdAndInstituteId(
+                    attempt.getBatch().getId(),
+                    attempt.getAssessment().getInstitute().getId());
+            assessmentEmailNotificationService.notifyManualEvaluationPending(
+                    attempt.getAssessment(),
+                    attempt,
+                    teachers);
+        }
     }
 
     private AssessmentAttemptDetailResponse buildAttemptDetail(AssessmentAttempt attempt, Instant now) {
         List<AssessmentQuestion> questions = loadQuestionsForAttempt(attempt.getAssessment(), attempt);
         List<AssessmentAnswer> answers = assessmentAnswerRepository.findDetailedByAttemptId(attempt.getId());
         AssessmentResult result = assessmentResultRepository.findByAttempt_Id(attempt.getId()).orElse(null);
-        boolean revealEvaluation = result != null && result.getPublishedAt() != null;
+        boolean revealEvaluation = result != null && (result.getPublishedAt() != null || result.isPublished());
         return assessmentAttemptMapper.toAttemptDetailResponse(attempt, questions, answers, result, now, revealEvaluation);
     }
 
@@ -429,6 +514,13 @@ public class AssessmentStudentServiceImpl implements AssessmentStudentService {
                 assessmentQuestionRepository.findAllByAssessment_IdOrderBySortOrderAscIdAsc(assessment.getId()));
         if (assessment.isShuffleQuestions()) {
             Collections.shuffle(questions, new Random(attempt.getId()));
+        }
+        if (assessment.isShuffleOptions()) {
+            for (AssessmentQuestion question : questions) {
+                if (question.getOptions() != null && !question.getOptions().isEmpty()) {
+                    Collections.shuffle(question.getOptions(), new Random(attempt.getId() + question.getId()));
+                }
+            }
         }
         return questions;
     }

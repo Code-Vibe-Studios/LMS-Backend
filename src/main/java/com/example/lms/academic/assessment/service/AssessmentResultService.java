@@ -12,4 +12,16 @@ public interface AssessmentResultService {
     AssessmentResult recalculateResult(AssessmentAttempt attempt, List<AssessmentAnswer> answers, Long evaluatedByUserId);
 
     AssessmentResultReleaseResponse releaseResults(Assessment assessment);
+
+    AssessmentResult publishResult(
+            AssessmentAttempt attempt,
+            Long publishedByUserId,
+            boolean notifyStudent,
+            String customEmailMessage);
+
+    AssessmentResultReleaseResponse bulkPublishResults(
+            Assessment assessment,
+            Long publishedByUserId,
+            boolean notifyStudents,
+            String customEmailMessage);
 }

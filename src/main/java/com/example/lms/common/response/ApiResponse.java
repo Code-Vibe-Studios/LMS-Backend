@@ -6,11 +6,15 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 public record ApiResponse<T>(
         boolean success,
         String message,
-        T data
+        T data,
+        java.util.List<String> warnings
 ) {
 
     public static <T> ApiResponse<T> success(String message, T data) {
-        return new ApiResponse<>(true, message, data);
+        return new ApiResponse<>(true, message, data, null);
+    }
+
+    public static <T> ApiResponse<T> success(String message, T data, java.util.List<String> warnings) {
+        return new ApiResponse<>(true, message, data, warnings);
     }
 }
-

@@ -3,14 +3,16 @@ package com.example.lms.academic.assessment.repository;
 import com.example.lms.academic.assessment.entity.Assessment;
 import com.example.lms.academic.assessment.enums.AssessmentStatus;
 import java.util.Optional;
+import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface AssessmentRepository extends JpaRepository<Assessment, Long> {
+public interface AssessmentRepository extends JpaRepository<Assessment, Long>, JpaSpecificationExecutor<Assessment> {
 
     @EntityGraph(attributePaths = {"institute", "course", "batch", "createdByUser"})
     Optional<Assessment> findByIdAndInstitute_Id(Long id, Long instituteId);
@@ -186,4 +188,32 @@ public interface AssessmentRepository extends JpaRepository<Assessment, Long> {
             @Param("status") AssessmentStatus status,
             @Param("titleSearch") String titleSearch,
             Pageable pageable);
+
+    @EntityGraph(attributePaths = {"institute", "course", "batch", "createdByUser"})
+    @Query("""
+            select a
+            from Assessment a
+            where a.status = :publishedStatus
+              and a.startAt > :fromTime
+              and a.startAt <= :toTime
+            order by a.startAt asc, a.id asc
+            """)
+    List<Assessment> findPublishedStartingBetween(
+            @Param("publishedStatus") AssessmentStatus publishedStatus,
+            @Param("fromTime") java.time.Instant fromTime,
+            @Param("toTime") java.time.Instant toTime);
+
+    @EntityGraph(attributePaths = {"institute", "course", "batch", "createdByUser"})
+    @Query("""
+            select a
+            from Assessment a
+            where a.status = :publishedStatus
+              and a.endAt > :fromTime
+              and a.endAt <= :toTime
+            order by a.endAt asc, a.id asc
+            """)
+    List<Assessment> findPublishedEndingBetween(
+            @Param("publishedStatus") AssessmentStatus publishedStatus,
+            @Param("fromTime") java.time.Instant fromTime,
+            @Param("toTime") java.time.Instant toTime);
 }

@@ -2,11 +2,16 @@ package com.example.lms.academic.assessment.controller;
 
 import com.example.lms.academic.assessment.dto.CreateAssessmentQuestionRequest;
 import com.example.lms.academic.assessment.dto.CreateAssessmentRequest;
+import com.example.lms.academic.assessment.dto.CloseAssessmentRequest;
+import com.example.lms.academic.assessment.dto.EmailNotificationRequest;
 import com.example.lms.academic.assessment.dto.EvaluateAssessmentAttemptRequest;
+import com.example.lms.academic.assessment.dto.PublishAssessmentRequest;
+import com.example.lms.academic.assessment.dto.ReorderAssessmentQuestionsRequest;
 import com.example.lms.academic.assessment.dto.UpdateAssessmentQuestionRequest;
 import com.example.lms.academic.assessment.dto.UpdateAssessmentRequest;
 import com.example.lms.academic.assessment.enums.AssessmentAttemptStatus;
 import com.example.lms.academic.assessment.enums.AssessmentStatus;
+import com.example.lms.academic.assessment.enums.AssessmentType;
 import com.example.lms.academic.assessment.service.AssessmentTeacherService;
 import com.example.lms.common.response.ApiResponse;
 import com.example.lms.security.service.AuthenticatedUser;
@@ -19,7 +24,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,6 +35,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import java.time.Instant;
 
 @Tag(name = "Teacher Assessments")
 @Validated
@@ -61,12 +69,26 @@ public class TeacherAssessmentController {
             @RequestParam(required = false) Long courseId,
             @RequestParam(required = false) Long batchId,
             @RequestParam(required = false) AssessmentStatus status,
+            @RequestParam(required = false) AssessmentType assessmentType,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant toDate,
+            @RequestParam(required = false) String search,
             @RequestParam(required = false) String title,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return ApiResponse.success(
                 "Assessments fetched successfully",
-                assessmentTeacherService.listAssessments(authenticatedUser, courseId, batchId, status, title, page, size));
+                assessmentTeacherService.listAssessments(
+                        authenticatedUser,
+                        courseId,
+                        batchId,
+                        status,
+                        assessmentType,
+                        fromDate,
+                        toDate,
+                        search != null ? search : title,
+                        page,
+                        size));
     }
 
     @Operation(summary = "Get assessment detail")
@@ -123,10 +145,11 @@ public class TeacherAssessmentController {
     @PreAuthorize("hasRole('TEACHER')")
     public ApiResponse<?> publishAssessment(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
-            @PathVariable Long assessmentId) {
+            @PathVariable Long assessmentId,
+            @RequestBody(required = false) PublishAssessmentRequest request) {
         return ApiResponse.success(
                 "Assessment published successfully",
-                assessmentTeacherService.publishAssessment(authenticatedUser, assessmentId));
+                assessmentTeacherService.publishAssessment(authenticatedUser, assessmentId, request));
     }
 
     @Operation(summary = "Close assessment")
@@ -134,10 +157,57 @@ public class TeacherAssessmentController {
     @PreAuthorize("hasRole('TEACHER')")
     public ApiResponse<?> closeAssessment(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
-            @PathVariable Long assessmentId) {
+            @PathVariable Long assessmentId,
+            @RequestBody(required = false) CloseAssessmentRequest request) {
         return ApiResponse.success(
                 "Assessment closed successfully",
-                assessmentTeacherService.closeAssessment(authenticatedUser, assessmentId));
+                assessmentTeacherService.closeAssessment(authenticatedUser, assessmentId, request));
+    }
+
+    @Operation(summary = "Archive assessment")
+    @PostMapping("/{assessmentId}/archive")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<?> archiveAssessment(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable Long assessmentId) {
+        return ApiResponse.success(
+                "Assessment archived successfully",
+                assessmentTeacherService.archiveAssessment(authenticatedUser, assessmentId));
+    }
+
+    @Operation(summary = "Duplicate assessment")
+    @PostMapping("/{assessmentId}/duplicate")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<?> duplicateAssessment(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable Long assessmentId) {
+        return ApiResponse.success(
+                "Assessment duplicated successfully",
+                assessmentTeacherService.duplicateAssessment(authenticatedUser, assessmentId));
+    }
+
+    @Operation(summary = "Delete draft question")
+    @DeleteMapping("/{assessmentId}/questions/{questionId}")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<?> deleteQuestion(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable Long assessmentId,
+            @PathVariable Long questionId) {
+        return ApiResponse.success(
+                "Question deleted successfully",
+                assessmentTeacherService.deleteQuestion(authenticatedUser, assessmentId, questionId));
+    }
+
+    @Operation(summary = "Reorder assessment questions")
+    @PutMapping("/{assessmentId}/questions/reorder")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<?> reorderQuestions(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable Long assessmentId,
+            @Valid @RequestBody ReorderAssessmentQuestionsRequest request) {
+        return ApiResponse.success(
+                "Questions reordered successfully",
+                assessmentTeacherService.reorderQuestions(authenticatedUser, assessmentId, request));
     }
 
     @Operation(summary = "List assessment submissions")
@@ -195,5 +265,39 @@ public class TeacherAssessmentController {
         return ApiResponse.success(
                 "Assessment results released successfully",
                 assessmentTeacherService.releaseResults(authenticatedUser, assessmentId));
+    }
+
+    @Operation(summary = "Get assessment analytics")
+    @GetMapping("/{assessmentId}/analytics")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<?> getAnalytics(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable Long assessmentId) {
+        return ApiResponse.success(
+                "Assessment analytics fetched successfully",
+                assessmentTeacherService.getTeacherAnalytics(authenticatedUser, assessmentId));
+    }
+
+    @Operation(summary = "List assessment email notifications")
+    @GetMapping("/{assessmentId}/email-notifications")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<?> getEmailNotifications(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable Long assessmentId) {
+        return ApiResponse.success(
+                "Assessment email notifications fetched successfully",
+                assessmentTeacherService.getEmailNotifications(authenticatedUser, assessmentId));
+    }
+
+    @Operation(summary = "Send assessment reminder")
+    @PostMapping("/{assessmentId}/send-reminder")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<?> sendReminder(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable Long assessmentId,
+            @RequestBody(required = false) EmailNotificationRequest request) {
+        return ApiResponse.success(
+                "Assessment reminder queued successfully",
+                assessmentTeacherService.sendReminder(authenticatedUser, assessmentId, request));
     }
 }

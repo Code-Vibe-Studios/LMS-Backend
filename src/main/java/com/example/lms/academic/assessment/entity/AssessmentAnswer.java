@@ -2,6 +2,7 @@ package com.example.lms.academic.assessment.entity;
 
 import com.example.lms.academic.assessment.enums.AssessmentAnswerCorrectnessStatus;
 import com.example.lms.common.entity.BaseEntity;
+import com.example.lms.user.entity.User;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -20,6 +21,7 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.AllArgsConstructor;
@@ -74,6 +76,13 @@ public class AssessmentAnswer extends BaseEntity {
 
     @Column(name = "evaluator_feedback", columnDefinition = "TEXT")
     private String evaluatorFeedback;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "evaluated_by_user_id", foreignKey = @ForeignKey(name = "fk_assessment_answers_evaluated_by_user"))
+    private User evaluatedByUser;
+
+    @Column(name = "evaluated_at")
+    private Instant evaluatedAt;
 
     @Builder.Default
     @OneToMany(mappedBy = "answer", cascade = CascadeType.ALL, orphanRemoval = true)

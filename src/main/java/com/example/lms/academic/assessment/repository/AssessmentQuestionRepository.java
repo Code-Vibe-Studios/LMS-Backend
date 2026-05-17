@@ -18,6 +18,9 @@ public interface AssessmentQuestionRepository extends JpaRepository<AssessmentQu
     @EntityGraph(attributePaths = {"assessment", "options"})
     Optional<AssessmentQuestion> findByIdAndAssessment_Id(Long id, Long assessmentId);
 
+    @EntityGraph(attributePaths = {"assessment", "options"})
+    List<AssessmentQuestion> findAllByAssessment_IdAndIdIn(Long assessmentId, Collection<Long> ids);
+
     long countByAssessment_Id(Long assessmentId);
 
     boolean existsByAssessment_IdAndSortOrder(Long assessmentId, Integer sortOrder);

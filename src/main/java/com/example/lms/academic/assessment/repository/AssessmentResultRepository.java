@@ -34,6 +34,18 @@ public interface AssessmentResultRepository extends JpaRepository<AssessmentResu
             "assessment.createdByUser",
             "attempt",
             "student",
+            "evaluatedBy",
+            "publishedByUser"
+    })
+    Optional<AssessmentResult> findByAttempt_IdAndAssessment_Id(Long attemptId, Long assessmentId);
+
+    @EntityGraph(attributePaths = {
+            "assessment",
+            "assessment.course",
+            "assessment.batch",
+            "assessment.createdByUser",
+            "attempt",
+            "student",
             "evaluatedBy"
     })
     Optional<AssessmentResult> findTopByAssessment_IdAndStudent_IdOrderByAttempt_AttemptNumberDesc(Long assessmentId, Long studentId);
@@ -59,6 +71,30 @@ public interface AssessmentResultRepository extends JpaRepository<AssessmentResu
             "evaluatedBy"
     })
     List<AssessmentResult> findAllByAssessment_IdAndPublishedAtIsNull(Long assessmentId);
+
+    @EntityGraph(attributePaths = {
+            "assessment",
+            "assessment.course",
+            "assessment.batch",
+            "assessment.createdByUser",
+            "attempt",
+            "student",
+            "evaluatedBy",
+            "publishedByUser"
+    })
+    List<AssessmentResult> findAllByAssessment_IdAndPublishedFalse(Long assessmentId);
+
+    @EntityGraph(attributePaths = {
+            "assessment",
+            "assessment.course",
+            "assessment.batch",
+            "assessment.createdByUser",
+            "attempt",
+            "student",
+            "evaluatedBy",
+            "publishedByUser"
+    })
+    List<AssessmentResult> findAllByAssessment_IdAndEvaluationStatus(Long assessmentId, AssessmentEvaluationStatus evaluationStatus);
 
     long countByAssessment_Id(Long assessmentId);
 
