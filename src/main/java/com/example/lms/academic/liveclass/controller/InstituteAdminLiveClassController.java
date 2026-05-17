@@ -45,7 +45,7 @@ public class InstituteAdminLiveClassController {
 
     @Operation(summary = "Create and schedule a live class")
     @PostMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ResponseEntity<ApiResponse<?>> createLiveClass(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody CreateLiveClassRequest request) {
@@ -57,7 +57,7 @@ public class InstituteAdminLiveClassController {
 
     @Operation(summary = "List live classes for the authenticated institute admin")
     @GetMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> listLiveClasses(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @RequestParam(required = false) Long batchId,
@@ -70,7 +70,7 @@ public class InstituteAdminLiveClassController {
 
     @Operation(summary = "Get live class detail")
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getLiveClass(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable Long id) {
@@ -81,7 +81,7 @@ public class InstituteAdminLiveClassController {
 
     @Operation(summary = "Cancel a scheduled live class")
     @PatchMapping("/{id}/cancel")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> cancelLiveClass(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable Long id) {
@@ -92,7 +92,7 @@ public class InstituteAdminLiveClassController {
 
     @Operation(summary = "End a live class")
     @PatchMapping("/{id}/end")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> endLiveClass(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable Long id,
@@ -104,7 +104,7 @@ public class InstituteAdminLiveClassController {
 
     @Operation(summary = "Export attendance as Excel")
     @GetMapping("/{id}/attendance.xlsx")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ResponseEntity<ByteArrayResource> exportAttendance(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable Long id) {

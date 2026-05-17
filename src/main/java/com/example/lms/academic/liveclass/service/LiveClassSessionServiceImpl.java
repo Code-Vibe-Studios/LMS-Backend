@@ -71,7 +71,10 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
 
         User hostTeacher = authorizationService.getTeacher(currentUser.instituteId(), request.hostTeacherId());
         authorizationService.validateTeacherAssignedToBatch(batch.getId(), hostTeacher.getId(), currentUser.instituteId());
-        User admin = authorizationService.getInstituteAdmin(currentUser.instituteId(), currentUser.id());
+        User admin = authorizationService.getInstituteOperator(
+                currentUser.instituteId(),
+                currentUser.id(),
+                currentUser.role());
         boolean autoRecordEnabled = resolveAutoRecordEnabled(request);
 
         String provisionalRoomName = generateUniqueProvisionalRoomName(batch.getInstitute().getId(), batch.getId());
@@ -394,7 +397,7 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
 
     private LiveClassSession resolveEndableSession(AuthenticatedUser currentUser, Long sessionId) {
         return switch (currentUser.role()) {
-            case INSTITUTE_ADMIN -> {
+            case INSTITUTE_ADMIN, MANAGER -> {
                 authorizationService.requireInstituteAdmin(currentUser);
                 yield authorizationService.getInstituteSession(currentUser.instituteId(), sessionId);
             }
@@ -402,7 +405,7 @@ public class LiveClassSessionServiceImpl implements LiveClassSessionService {
                 authorizationService.requireTeacher(currentUser);
                 yield authorizationService.getTeacherSession(currentUser, sessionId);
             }
-            default -> throw new BusinessRuleException("Only institute admins or assigned teachers can end live classes");
+            default -> throw new BusinessRuleException("Only institute admins, managers, or assigned teachers can end live classes");
         };
     }
 

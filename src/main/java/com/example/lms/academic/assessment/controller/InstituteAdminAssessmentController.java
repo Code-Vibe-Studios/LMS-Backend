@@ -33,7 +33,7 @@ public class InstituteAdminAssessmentController {
 
     @Operation(summary = "Get institute assessment overview")
     @GetMapping("/overview")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getOverview(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @RequestParam(required = false) Long courseId,
@@ -58,7 +58,7 @@ public class InstituteAdminAssessmentController {
 
     @Operation(summary = "Get institute assessment results")
     @GetMapping("/results")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getResults(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @RequestParam(required = false) Long courseId,
@@ -85,7 +85,7 @@ public class InstituteAdminAssessmentController {
 
     @Operation(summary = "Get assessment analytics")
     @GetMapping("/{assessmentId}/analytics")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getAnalytics(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable Long assessmentId) {

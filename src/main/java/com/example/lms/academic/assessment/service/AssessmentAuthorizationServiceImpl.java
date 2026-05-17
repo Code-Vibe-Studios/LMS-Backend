@@ -65,8 +65,8 @@ public class AssessmentAuthorizationServiceImpl implements AssessmentAuthorizati
 
     @Override
     public void requireInstituteAdmin(AuthenticatedUser currentUser) {
-        if (currentUser.role() != RoleType.INSTITUTE_ADMIN) {
-            throw new ForbiddenOperationException("Only institute admins can perform this action");
+        if (currentUser.role() != RoleType.INSTITUTE_ADMIN && currentUser.role() != RoleType.MANAGER) {
+            throw new ForbiddenOperationException("Only institute admins or managers can perform this action");
         }
     }
 

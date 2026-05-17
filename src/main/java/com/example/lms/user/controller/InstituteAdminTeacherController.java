@@ -33,7 +33,7 @@ public class InstituteAdminTeacherController {
 
     @Operation(summary = "Create teacher")
     @PostMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ResponseEntity<ApiResponse<?>> createTeacher(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody CreateTeacherRequest request) {
@@ -46,7 +46,7 @@ public class InstituteAdminTeacherController {
 
     @Operation(summary = "List teachers")
     @GetMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getTeachers(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
         return ApiResponse.success(
                 "Teachers fetched successfully",
@@ -56,7 +56,7 @@ public class InstituteAdminTeacherController {
 
     @Operation(summary = "Update teacher status")
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> updateTeacherStatus(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable Long id,

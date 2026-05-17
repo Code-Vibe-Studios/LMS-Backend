@@ -33,7 +33,7 @@ public class InstituteAdminCourseController {
 
     @Operation(summary = "Create course")
     @PostMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ResponseEntity<ApiResponse<?>> createCourse(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody CreateCourseRequest request) {
@@ -46,7 +46,7 @@ public class InstituteAdminCourseController {
 
     @Operation(summary = "List courses")
     @GetMapping
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> getCourses(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
         return ApiResponse.success(
                 "Courses fetched successfully",
@@ -56,7 +56,7 @@ public class InstituteAdminCourseController {
 
     @Operation(summary = "Update course")
     @PatchMapping("/{id}")
-    @PreAuthorize("hasRole('INSTITUTE_ADMIN')")
+    @PreAuthorize("hasAnyRole('INSTITUTE_ADMIN', 'MANAGER')")
     public ApiResponse<?> updateCourse(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable Long id,

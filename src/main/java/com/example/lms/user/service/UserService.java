@@ -7,6 +7,7 @@ import com.example.lms.institute.entity.Institute;
 import com.example.lms.institute.service.InstituteService;
 import com.example.lms.notification.email.EmailNotificationService;
 import com.example.lms.user.dto.CreateInstituteAdminRequest;
+import com.example.lms.user.dto.CreateManagerRequest;
 import com.example.lms.user.dto.CreateStudentRequest;
 import com.example.lms.user.dto.CreateTeacherRequest;
 import com.example.lms.user.dto.UpdateProfileRequest;
@@ -50,6 +51,17 @@ public class UserService {
 
         Institute institute = instituteService.getInstituteEntity(instituteId);
         User user = userMapper.toTeacher(request, institute, passwordEncoder.encode(request.password()));
+        User savedUser = userRepository.save(user);
+        emailNotificationService.notifyUserCreated(savedUser, request.password());
+        return userMapper.toResponse(savedUser);
+    }
+
+    public UserResponse createManager(Long instituteId, CreateManagerRequest request) {
+        String normalizedEmail = normalizeEmail(request.email());
+        ensureEmailAvailable(normalizedEmail);
+
+        Institute institute = instituteService.getInstituteEntity(instituteId);
+        User user = userMapper.toManager(request, institute, passwordEncoder.encode(request.password()));
         User savedUser = userRepository.save(user);
         emailNotificationService.notifyUserCreated(savedUser, request.password());
         return userMapper.toResponse(savedUser);

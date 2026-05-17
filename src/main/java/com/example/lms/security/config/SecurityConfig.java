@@ -70,7 +70,7 @@ public class SecurityConfig {
                                 "/swagger-ui.html"
                         ).permitAll()
                         .requestMatchers("/api/v1/super-admin/**").hasRole("SUPER_ADMIN")
-                        .requestMatchers("/api/v1/institute-admin/**").hasRole("INSTITUTE_ADMIN")
+                        .requestMatchers("/api/v1/institute-admin/**").hasAnyRole("INSTITUTE_ADMIN", "MANAGER")
                         .requestMatchers("/api/v1/teacher/**").hasRole("TEACHER")
                         .requestMatchers("/api/v1/student/**").hasRole("STUDENT")
                         .anyRequest().authenticated())

@@ -50,11 +50,13 @@ class AuthenticatedProfileIntegrationTest {
     void sharedProfileApiShouldFetchForAllRoles() throws Exception {
         Institute institute = seedInstitute();
         seedUser(institute, "Ivy", "Admin", "ivy.admin@abc.com", "Admin@123", RoleType.INSTITUTE_ADMIN, "9999999990");
+        seedUser(institute, "Maya", "Manager", "maya.manager@abc.com", "Manager@123", RoleType.MANAGER, "9999999993");
         seedUser(institute, "Tom", "Teacher", "tom.teacher@abc.com", "Teacher@123", RoleType.TEACHER, "9999999991");
         seedUser(institute, "Sara", "Student", "sara.student@abc.com", "Student@123", RoleType.STUDENT, "9999999992");
 
         String superAdminToken = loginAndGetToken("codevibestudios@gmail.com", "password");
         String adminToken = loginAndGetToken("ivy.admin@abc.com", "Admin@123");
+        String managerToken = loginAndGetToken("maya.manager@abc.com", "Manager@123");
         String teacherToken = loginAndGetToken("tom.teacher@abc.com", "Teacher@123");
         String studentToken = loginAndGetToken("sara.student@abc.com", "Student@123");
 
@@ -71,6 +73,13 @@ class AuthenticatedProfileIntegrationTest {
                 .andExpect(jsonPath("$.data.role").value("INSTITUTE_ADMIN"))
                 .andExpect(jsonPath("$.data.instituteId").value(institute.getId()))
                 .andExpect(jsonPath("$.data.instituteName").value(institute.getName()))
+                .andExpect(jsonPath("$.data.password").doesNotExist());
+
+        mockMvc.perform(get("/api/v1/profile/me")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("MANAGER"))
+                .andExpect(jsonPath("$.data.instituteId").value(institute.getId()))
                 .andExpect(jsonPath("$.data.password").doesNotExist());
 
         mockMvc.perform(get("/api/v1/profile/me")
