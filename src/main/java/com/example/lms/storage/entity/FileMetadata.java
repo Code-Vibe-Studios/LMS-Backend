@@ -49,13 +49,13 @@ public class FileMetadata extends BaseEntity {
     @Column(name = "original_file_name", nullable = false, length = 255)
     private String originalFileName;
 
-    @Column(name = "storage_key", nullable = false, length = 1024, unique = true)
+    @Column(name = "storage_key", nullable = false, length = 768, unique = true)
     private String storageKey;
 
     @Column(name = "mime_type", nullable = false, length = 255)
     private String mimeType;
 
-    @Column(name = "size", nullable = false)
+    @Column(name = "file_size", nullable = false)
     private Long size;
 
     @Column(name = "uploaded_at")
